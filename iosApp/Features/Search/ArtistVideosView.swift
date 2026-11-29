@@ -58,8 +58,29 @@ struct ArtistVideosView: View {
 
     var body: some View {
         content
-            .navigationTitle(title)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if isHomeSection {
+                    HomeSectionFilterBar(
+                        catalog: SearchOptionCatalog.shared,
+                        filters: viewModel.filters,
+                        onApply: applyHomeSectionFilters
+                    )
+                }
+            }
+            .navigationTitle(isHomeSection ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                if isHomeSection {
+                    // Keep the system back button / edge swipe; place the
+                    // section title beside it instead of in the centre.
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Text(title)
+                            .font(.headline)
+                            .lineLimit(1)
+                    }
+                }
+            }
             .hidesTabBarOnAppear()
             .logScreen("VideoGrid \(title)")
             .onAppear {
@@ -67,6 +88,26 @@ struct ArtistVideosView: View {
                 didStartLoading = true
                 load()
             }
+    }
+
+    private var isHomeSection: Bool {
+        if case .homeSection = mode { return true }
+        return false
+    }
+
+    private func applyHomeSectionFilters(_ filters: SearchFilterState) {
+        guard isHomeSection, filters != viewModel.filters else { return }
+        // Update the applied query, cancel old pagination and reload page one.
+        // Do not call openHomeSection again: it restores the section defaults.
+        viewModel.applyHomeSectionFilters(filters)
+    }
+
+    private func retryLoad() {
+        if isHomeSection {
+            viewModel.load()
+        } else {
+            load()
+        }
     }
 
     private func load() {
@@ -104,7 +145,7 @@ struct ArtistVideosView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("重试") {
-                    load()
+                    retryLoad()
                 }
                 .buttonStyle(.borderedProminent)
                 CloudflareVerifyButton(errorMessage: message)

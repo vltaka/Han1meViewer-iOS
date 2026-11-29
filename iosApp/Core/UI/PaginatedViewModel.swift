@@ -106,18 +106,23 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
         state = .loaded(snapshot)
     }
 
-    func applyLoadError(_ error: Error, appendingTo existingSnapshot: S?) {
+    func applyLoadError(_ error: Error, appendingTo existingSnapshot: S?, requestedPage: Int32? = nil) {
         if DomainErrorCode.isCloudflare(error) && !isRetryingCF {
             // Show CF challenge and auto-retry
             CloudflareChallengeCenter.requestChallenge()
-            let page = existingSnapshot?.page ?? 1
+            let page = requestedPage ?? existingSnapshot?.page ?? 1
+            let generation = requestGeneration
             Task { [weak self] in
-                await self?.retryAfterCloudflare(page: page, appendingTo: existingSnapshot)
+                await self?.retryAfterCloudflare(page: page, appendingTo: existingSnapshot, generation: generation)
             }
             return
         }
         
         if let existingSnapshot {
+            // Refresh resets pagination before requesting page one. Restore
+            // the visible snapshot's metadata on failure so retry still works.
+            currentPage = existingSnapshot.page
+            hasNextPage = existingSnapshot.hasNext
             state = .loaded(existingSnapshot.withLoadMoreError(ErrorMessage.userFriendly(error)))
         } else {
             state = .failed(ErrorMessage.userFriendly(error))
@@ -136,14 +141,15 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     }
 
     /// Retries after Cloudflare challenge is resolved.
-    private func retryAfterCloudflare(page: Int32, appendingTo existingSnapshot: S?) async {
-        guard !isRetryingCF else { return }
+    private func retryAfterCloudflare(page: Int32, appendingTo existingSnapshot: S?, generation: Int) async {
+        guard !isRetryingCF, generation == requestGeneration else { return }
         isRetryingCF = true
         defer { isRetryingCF = false }
 
         let resolved = await CloudflareRetryCenter.waitForResolution()
-        if resolved {
-            let generation = requestGeneration
+        // Filters can change while the challenge is open. Never replay an
+        // older snapshot under the new query's generation.
+        if resolved, generation == requestGeneration, !Task.isCancelled {
             await executeLoad(page: page, appendingTo: existingSnapshot, generation: generation)
         }
     }

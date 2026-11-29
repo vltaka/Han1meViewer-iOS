@@ -27,6 +27,7 @@ import com.yenaly.han1meviewer.shared.model.VideoPlaylist
 import com.yenaly.han1meviewer.shared.model.VideoComment
 import com.yenaly.han1meviewer.shared.model.VideoCommentPost
 import com.yenaly.han1meviewer.shared.model.VideoComments
+import io.ktor.http.Url
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -81,29 +82,56 @@ class KsoupHtmlParser(
             )
         } else null
 
-        val rows = body.select("div#home-rows-wrapper > div")
-        val sections = HOME_SECTION_MAPPINGS.mapNotNull { (index, key) ->
-            val items = rows.getOrNull(index).toHanimeInfoList()
-            if (items.isEmpty()) null else HomeSection(key = key, title = key, items = items)
-        }.toMutableList()
-
-        // Only the anime layout contains the trailer rail. On javchu row 13
-        // is "watching now"; treating it as a trailer duplicates that row
-        // under the misleading "new anime trailer" title.
-        val trailerItems = if (isAvSite) {
-            emptyList()
+        val rowsWrapper = body.selectFirst("div#home-rows-wrapper")
+        val rowHeadings = rowsWrapper?.children()
+            ?.filter { it.tagName() == "a" && it.hasClass("horizontal-row-title") && it.hasAttr("href") }
+            .orEmpty()
+        val sections = mutableListOf<HomeSection>()
+        if (rowHeadings.isNotEmpty()) {
+            // The homepage interleaves heading anchors and row containers. Bind
+            // each row to its own heading instead of relying on a positional
+            // index: ads and newly inserted rails can otherwise shift every key.
+            rowHeadings.forEach { heading ->
+                val key = heading.toHomeSectionKey() ?: return@forEach
+                if (sections.any { it.key == key }) return@forEach
+                val row = heading.nextElementSibling()?.takeIf { it.tagName() == "div" }
+                    ?: return@forEach
+                val items = row.toHomeSectionItems()
+                if (items.isEmpty() && key != NEW_ANIME_TRAILER_KEY) return@forEach
+                sections += HomeSection(
+                    key = key,
+                    title = key,
+                    items = items,
+                    moreUrl = heading.absUrl("href").ifBlank { heading.attr("href") },
+                )
+            }
         } else {
-            rows.getOrNull(NEW_ANIME_TRAILER_INDEX)
-                ?.select("a")
-                ?.mapNotNull { it.toSimplifiedHanimeInfo() }
-                .orEmpty()
+            // Old fixtures and older mirrors omit section headings. Keep their
+            // legacy card mapping, but deliberately do not infer a trailer rail
+            // from a positional row (index 12 used to alias Cosplay).
+            val rows = body.select("div#home-rows-wrapper > div")
+            HOME_SECTION_MAPPINGS.forEach { (index, key) ->
+                if (sections.any { it.key == key }) return@forEach
+                val items = rows.getOrNull(index).toHanimeInfoList()
+                if (items.isNotEmpty()) sections += HomeSection(key = key, title = key, items = items)
+            }
         }
-        if (trailerItems.isNotEmpty()) {
-            sections += HomeSection(
-                key = "newAnimeTrailer",
-                title = "newAnimeTrailer",
-                items = trailerItems,
-            )
+
+        // Some homepage variants expose trailers only as a navigation/search
+        // destination, not as a rail. Preserve the real URL as an empty marker
+        // so the repository can optionally fetch that page without fabricating
+        // trailer items from another section.
+        if (sections.none { it.key == NEW_ANIME_TRAILER_KEY }) {
+            val trailerNavigation = body.select("a.home-genre-tabs[href], nav a[href]")
+                .firstOrNull { it.toHomeSectionKey() == NEW_ANIME_TRAILER_KEY }
+            if (trailerNavigation != null) {
+                sections += HomeSection(
+                    key = NEW_ANIME_TRAILER_KEY,
+                    title = NEW_ANIME_TRAILER_KEY,
+                    items = emptyList(),
+                    moreUrl = trailerNavigation.absUrl("href").ifBlank { trailerNavigation.attr("href") },
+                )
+            }
         }
 
         return HomePage(
@@ -114,6 +142,42 @@ class KsoupHtmlParser(
             sections = sections,
             userId = userId,
         )
+    }
+
+    private fun Element.toHomeSectionItems(): List<HanimeInfo> {
+        val normal = toHanimeInfoList()
+        if (normal.isNotEmpty()) return normal
+        return select("a[href]").mapNotNull { it.toSimplifiedHanimeInfo() }.distinctBy { it.videoCode }
+    }
+
+    private fun Element.toHomeSectionKey(): String? {
+        val url = runCatching { Url(absUrl("href").ifBlank { attr("href") }) }.getOrNull() ?: return null
+        if (!url.encodedPath.endsWith("/search")) return null
+        val genre = url.parameters["genre"]
+        if (genre != null) {
+            return when (genre) {
+                "裏番", "日本AV" -> "ecchiAnime"
+                "泡麵番", "素人業餘" -> "shortEpisodeAnime"
+                "Motion Anime", "高清無碼" -> "motionAnime"
+                "3DCG", "AI解碼" -> "threeDCG"
+                "2.5D", "國產AV" -> "twoPointFiveDAnime"
+                "2D動畫", "國產素人" -> "twoDAnime"
+                "AI生成" -> "aiGenerated"
+                "MMD" -> "mmd"
+                "Cosplay" -> "cosplay"
+                "新番預告" -> if (isAvSite) null else NEW_ANIME_TRAILER_KEY
+                else -> null
+            }
+        }
+        if (isAvSite && "中文字幕" in url.parameters.getAll("tags[]").orEmpty()) return "aiGenerated"
+        return when (url.parameters["sort"]) {
+            "最新上市" -> "latestRelease"
+            "最新上傳" -> "latestHanime"
+            "他們在看" -> "watchingNow"
+            "本日排行" -> if (isAvSite) "mmd" else null
+            "本月排行" -> if (isAvSite) "cosplay" else null
+            else -> null
+        }
     }
 
     override fun parseSearch(
@@ -724,10 +788,7 @@ class KsoupHtmlParser(
             13 to "watchingNow",
         )
 
-        // Non-AV layout: the trailer rail reuses cosplay's row index. See
-        // Parser.homePageVer2 (Android). Kept separate from the generic
-        // mappings because it parses as simplified units.
-        const val NEW_ANIME_TRAILER_INDEX = 12
+        const val NEW_ANIME_TRAILER_KEY = "newAnimeTrailer"
     }
 
     override fun extractCsrfToken(html: String): String? {

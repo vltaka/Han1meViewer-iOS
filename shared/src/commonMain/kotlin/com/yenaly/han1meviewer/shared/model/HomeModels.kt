@@ -29,4 +29,5 @@ data class HomeSection(
     val key: String,
     val title: String,
     val items: List<HanimeInfo>,
+    val moreUrl: String? = null,
 )
