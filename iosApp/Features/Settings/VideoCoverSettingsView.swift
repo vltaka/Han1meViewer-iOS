@@ -43,7 +43,7 @@ struct VideoCoverSettingsView: View {
                     } minimumValueLabel: {
                         Text(verbatim: "1")
                     } maximumValueLabel: {
-                        Text(verbatim: "6")
+                        Text(verbatim: String(VideoCoverSizing.gridColumnCountRange.upperBound))
                     }
                     .accessibilityValue(Text("列数：\(boundedColumnCount)", tableName: "VideoCover"))
                 } footer: {
@@ -61,14 +61,31 @@ struct VideoCoverSettingsView: View {
                     // Very narrow windows can leave only one possible width.
                     // Keep its value visible without constructing a zero-span slider.
                     if widthRange.lowerBound < widthRange.upperBound {
-                        Slider(value: widthBinding, in: widthRange, step: 1) {
-                            Text("封面大小", tableName: "VideoCover")
-                        } minimumValueLabel: {
-                            Image(systemName: "minus.magnifyingglass")
-                        } maximumValueLabel: {
-                            Image(systemName: "plus.magnifyingglass")
+                        // Keep the slider for fine control, while the buttons provide
+                        // a predictable 5% step for quick adjustments.
+                        HStack(spacing: 10) {
+                            sizeStepButton(
+                                systemName: "minus",
+                                label: "减小封面",
+                                enabled: canDecreaseCoverSize
+                            ) {
+                                adjustCoverSize(byPercentage: -VideoCoverSizing.coverSizeStepPercentage)
+                            }
+
+                            Slider(value: widthBinding, in: widthRange, step: 1) {
+                                Text("封面大小", tableName: "VideoCover")
+                            }
+                            .accessibilityValue(widthDescription)
+
+                            sizeStepButton(
+                                systemName: "plus",
+                                label: "增大封面",
+                                enabled: canIncreaseCoverSize
+                            ) {
+                                adjustCoverSize(byPercentage: VideoCoverSizing.coverSizeStepPercentage)
+                            }
                         }
-                        .accessibilityValue(widthDescription)
+                        .accessibilityElement(children: .contain)
                     }
 
                     if !VideoCoverSizing.isCustomized(storedWidth),
@@ -187,6 +204,42 @@ struct VideoCoverSettingsView: View {
             get: { min(widthRange.upperBound, max(widthRange.lowerBound, Double(effectiveWidth))) },
             set: { storedWidth = min(widthRange.upperBound, max(widthRange.lowerBound, $0)) }
         )
+    }
+
+    private var canDecreaseCoverSize: Bool {
+        effectiveWidth > CGFloat(widthRange.lowerBound) + 0.01
+    }
+
+    private var canIncreaseCoverSize: Bool {
+        effectiveWidth < CGFloat(widthRange.upperBound) - 0.01
+    }
+
+    private func adjustCoverSize(byPercentage delta: Double) {
+        let adjustedWidth = VideoCoverSizing.adjustedCoverWidth(
+            currentWidth: effectiveWidth,
+            percentageDelta: delta,
+            originalWidth: originalCoverWidth,
+            containerWidth: containerWidth
+        )
+        guard abs(adjustedWidth - effectiveWidth) > 0.01 else { return }
+        storedWidth = Double(adjustedWidth)
+    }
+
+    private func sizeStepButton(
+        systemName: String,
+        label: LocalizedStringKey,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.body.weight(.semibold))
+                .frame(width: 30, height: 30)
+        }
+        .buttonStyle(.bordered)
+        .disabled(!enabled)
+        .accessibilityLabel(Text(label, tableName: "VideoCover"))
+        .accessibilityHint(Text("每次调整 5%", tableName: "VideoCover"))
     }
 
     private var ratioBinding: Binding<Double> {

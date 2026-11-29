@@ -25,7 +25,32 @@ let portrait = CGFloat(268.0 / 394.0)
 expect(close(VideoCoverSizing.coverWidth(storedWidth: 0, originalWidth: 184, containerWidth: 1024), 184), "Reset must preserve the original home width")
 expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 3, containerWidth: 390, spacing: 10) == 3, "Default phone portrait grid must retain three columns")
 expect(VideoCoverSizing.boundedGridColumnCount(0) == 1, "Column count must not fall below one")
-expect(VideoCoverSizing.boundedGridColumnCount(99) == 6, "Column count must not exceed six")
+expect(VideoCoverSizing.boundedGridColumnCount(99) == 9, "Column count must not exceed nine")
+expect(VideoCoverSizing.gridColumnCountRange == 1...9, "Grid column setting must expose counts one through nine")
+expect(VideoCoverSizing.coverSizeStepPercentage == 5, "Cover size buttons must step by five percentage points")
+let increasedCoverWidth = VideoCoverSizing.adjustedCoverWidth(
+    currentWidth: 184,
+    percentageDelta: VideoCoverSizing.coverSizeStepPercentage,
+    originalWidth: 184,
+    containerWidth: 1024
+)
+expect(close(increasedCoverWidth, 193.2), "Increasing cover size must add five percent of the original width")
+let decreasedCoverWidth = VideoCoverSizing.adjustedCoverWidth(
+    currentWidth: 184,
+    percentageDelta: -VideoCoverSizing.coverSizeStepPercentage,
+    originalWidth: 184,
+    containerWidth: 1024
+)
+expect(close(decreasedCoverWidth, 174.8), "Decreasing cover size must subtract five percent of the original width")
+expect(
+    close(VideoCoverSizing.adjustedCoverWidth(
+        currentWidth: 976,
+        percentageDelta: VideoCoverSizing.coverSizeStepPercentage,
+        originalWidth: 184,
+        containerWidth: 1024
+    ), 976),
+    "Cover size steps must stay within the available width"
+)
 expect(close(VideoCoverSizing.coverWidth(storedWidth: 0, originalWidth: 80, containerWidth: 320), 80), "Original narrow portrait covers must not be enlarged on reset")
 expect(close(VideoCoverSizing.aspectRatio(storedRatio: 0, originalRatio: portrait), portrait), "Reset must retain the original category ratio")
 expect(close(VideoCoverSizing.aspectRatio(storedRatio: 0.1, originalRatio: landscape), 0.5), "Custom ratio must respect the lower bound")
@@ -78,7 +103,8 @@ for window in windows {
     }
 }
 
-expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 6, containerWidth: 390, spacing: 10) == 3, "Narrow phone layouts must cap columns to a usable count")
+expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 9, containerWidth: 390, spacing: 10) == 3, "Narrow phone layouts must cap columns to a usable count")
+expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 9, containerWidth: 1600, spacing: 12) == 9, "Wide layouts must allow all nine selected columns")
 expect(VideoCoverSizing.gridColumns(columnCount: 3, containerWidth: 1225, spacing: 12).count == 3, "Tablet grid must honor three selected columns")
 expect(VideoCoverSizing.gridColumns(columnCount: 4, containerWidth: 1225, spacing: 12).count == 4, "Tablet grid must honor four selected columns")
 expect(

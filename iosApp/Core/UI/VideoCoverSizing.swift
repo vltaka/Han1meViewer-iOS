@@ -38,7 +38,8 @@ enum VideoCoverSizing {
     static let minimumCoverWidth: CGFloat = 96
     static let minimumGridCoverWidth: CGFloat = 72
     static let defaultGridColumnCount = 3
-    static let gridColumnCountRange = 1...6
+    static let gridColumnCountRange = 1...9
+    static let coverSizeStepPercentage = 5.0
     static let aspectRatioRange: ClosedRange<Double> = 0.5...3.0
     static let cardHorizontalPadding: CGFloat = 16
     static let pageHorizontalPadding: CGFloat = 32
@@ -56,6 +57,28 @@ enum VideoCoverSizing {
     static func widthRange(containerWidth: CGFloat) -> ClosedRange<Double> {
         let maximum = maximumCoverWidth(containerWidth: containerWidth)
         return Double(min(minimumCoverWidth, maximum))...Double(maximum)
+    }
+
+    static func adjustedCoverWidth(
+        currentWidth: CGFloat,
+        percentageDelta: Double,
+        originalWidth: CGFloat,
+        containerWidth: CGFloat
+    ) -> CGFloat {
+        guard currentWidth.isFinite,
+              originalWidth.isFinite,
+              originalWidth > 0,
+              percentageDelta.isFinite else {
+            return currentWidth
+        }
+
+        let currentPercentage = Double(currentWidth / originalWidth) * 100
+        let requestedWidth = originalWidth * CGFloat((currentPercentage + percentageDelta) / 100)
+        let range = widthRange(containerWidth: containerWidth)
+        return min(
+            CGFloat(range.upperBound),
+            max(CGFloat(range.lowerBound), requestedWidth)
+        )
     }
 
     static func coverWidth(

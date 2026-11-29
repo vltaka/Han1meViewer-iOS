@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Single-line text that auto-scrolls horizontally when its content
-/// overflows the available width, otherwise renders as a regular Text.
+a/// overflows the available width, otherwise renders as a regular Text.
 ///
 /// Uses a "cylinder" pattern when scrolling: two copies of the text laid
 /// out side-by-side with a fixed gap, the whole pair sliding leftward
@@ -24,13 +24,15 @@ struct MarqueeText: View {
     /// Gap inserted between the two copies (also between the tail of
     /// one loop and the head of the next).
     var gap: CGFloat = 32
+    /// Pause continuous redraws while a modal settings sheet is presented.
+    var isPaused: Bool = false
 
     var body: some View {
         let naturalWidth = measuredWidth(text: text, font: uiFont)
         GeometryReader { container in
             let needsScroll = naturalWidth > container.size.width && container.size.width > 0
             ZStack(alignment: .leading) {
-                if needsScroll {
+                if needsScroll && !isPaused {
                     TimelineView(.animation) { timeline in
                         let elapsed = timeline.date.timeIntervalSinceReferenceDate
                         let distance = naturalWidth + gap

@@ -111,6 +111,45 @@
         }
       }
     },
+    "减小封面": {
+      "localizations": {
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Decrease cover size" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "减小封面" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "縮小封面" }
+        }
+      }
+    },
+    "增大封面": {
+      "localizations": {
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Increase cover size" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "增大封面" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "放大封面" }
+        }
+      }
+    },
+    "每次调整 5%": {
+      "localizations": {
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Adjust by 5% per tap" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "每次调整 5%" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "每次調整 5%" }
+        }
+      }
+    },
     "恢复默认": {
       "localizations": {
         "en": {

@@ -130,7 +130,8 @@ struct HomeView: View {
                                 section: section,
                                 videoFeature: videoFeature,
                                 commentFeature: commentFeature,
-                                containerWidth: container.size.width
+                                containerWidth: container.size.width,
+                                isMarqueePaused: showingCoverSettings
                             )
                         }
                     }
@@ -316,6 +317,7 @@ private struct HomeCategorySection: View {
     let videoFeature: VideoFeature
     let commentFeature: CommentFeature
     let containerWidth: CGFloat
+    let isMarqueePaused: Bool
     @Environment(\.searchFeature) private var searchFeature
     @AppStorage(VideoCoverSizing.homeWidthKey) private var storedCoverWidth = VideoCoverSizing.automatic
     @AppStorage(VideoCoverSizing.homeAspectRatioKey) private var storedCoverRatio = VideoCoverSizing.automatic
@@ -384,7 +386,8 @@ private struct HomeCategorySection: View {
                                 video: video,
                                 coverWidth: coverWidth,
                                 coverRatio: coverRatio,
-                                resizeWidth: resizeWidth
+                                resizeWidth: resizeWidth,
+                                isMarqueePaused: isMarqueePaused
                             )
                         }
                         .buttonStyle(.plain)
@@ -401,6 +404,7 @@ private struct HomeVideoCard: View {
     let coverWidth: CGFloat
     let coverRatio: CGFloat
     let resizeWidth: CGFloat
+    let isMarqueePaused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -449,7 +453,7 @@ private struct HomeVideoCard: View {
             // upload time on the right with fixed layout priority so it
             // always shows in full and the marquee gets the remainder.
             HStack(spacing: 6) {
-                MarqueeText(text: video.artistLabel)
+                MarqueeText(text: video.artistLabel, isPaused: isMarqueePaused)
                 if let uploadTime = video.uploadTime, !uploadTime.isEmpty {
                     Text(uploadTime)
                         .font(.caption)

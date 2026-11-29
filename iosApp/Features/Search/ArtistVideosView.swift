@@ -61,7 +61,10 @@ struct ArtistVideosView: View {
 
     var body: some View {
         GeometryReader { container in
-            content(containerWidth: container.size.width)
+            content(
+                containerWidth: container.size.width,
+                isMarqueePaused: showingCoverSettings
+            )
                 .sheet(isPresented: $showingCoverSettings) {
                     CompatibleNavigationStack {
                         VideoCoverSettingsView(
@@ -110,7 +113,7 @@ struct ArtistVideosView: View {
     }
 
     @ViewBuilder
-    private func content(containerWidth: CGFloat) -> some View {
+    private func content(containerWidth: CGFloat, isMarqueePaused: Bool) -> some View {
         switch viewModel.state {
         case .idle, .loading:
             VStack {
@@ -139,11 +142,19 @@ struct ArtistVideosView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded(let snapshot), .loadingMore(let snapshot):
-            grid(snapshot: snapshot, containerWidth: containerWidth)
+            grid(
+                snapshot: snapshot,
+                containerWidth: containerWidth,
+                isMarqueePaused: isMarqueePaused
+            )
         }
     }
 
-    private func grid(snapshot: SearchScreenSnapshot, containerWidth: CGFloat) -> some View {
+    private func grid(
+        snapshot: SearchScreenSnapshot,
+        containerWidth: CGFloat,
+        isMarqueePaused: Bool
+    ) -> some View {
         ScrollView {
             if snapshot.results.isEmpty {
                 VStack(spacing: 12) {
@@ -173,7 +184,8 @@ struct ArtistVideosView: View {
                                 video: video,
                                 coverLayout: coverLayout,
                                 customAspectRatio: isHomeSection ? customCoverRatio : nil,
-                                resizeWidth: resizeWidth(containerWidth: containerWidth)
+                                resizeWidth: resizeWidth(containerWidth: containerWidth),
+                                isMarqueePaused: isMarqueePaused
                             )
                         }
                         .buttonStyle(.plain)
@@ -286,6 +298,7 @@ struct SearchVideoCard: View {
     var coverLayout: VideoCoverLayout = .landscape
     var customAspectRatio: CGFloat? = nil
     var resizeWidth: CGFloat = 172
+    var isMarqueePaused: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -348,7 +361,7 @@ struct SearchVideoCard: View {
             // upload time on the right.
             HStack(spacing: 6) {
                 if case .landscape = coverLayout {
-                    MarqueeText(text: video.artistLabel)
+                    MarqueeText(text: video.artistLabel, isPaused: isMarqueePaused)
                 } else {
                     Spacer(minLength: 0)
                 }
