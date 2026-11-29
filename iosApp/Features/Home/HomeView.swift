@@ -362,7 +362,8 @@ private struct HomeCategorySection: View {
                             title: section.title,
                             mode: .homeSection(SearchLaunchRequest(
                                 sectionKey: section.key,
-                                sectionTitle: section.title
+                                sectionTitle: section.title,
+                                moreURL: section.moreURL
                             )),
                             searchFeature: searchFeature,
                             videoFeature: videoFeature,

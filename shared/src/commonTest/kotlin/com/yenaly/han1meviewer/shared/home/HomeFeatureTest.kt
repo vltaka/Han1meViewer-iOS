@@ -4,6 +4,8 @@ import com.yenaly.han1meviewer.shared.auth.LoginSessionMarker
 import com.yenaly.han1meviewer.shared.model.DomainError
 import com.yenaly.han1meviewer.shared.model.DomainException
 import com.yenaly.han1meviewer.shared.model.HomePage
+import com.yenaly.han1meviewer.shared.model.HomeSection
+import com.yenaly.han1meviewer.shared.model.HanimeInfo
 import com.yenaly.han1meviewer.shared.repository.HomeRepository
 import com.yenaly.han1meviewer.shared.session.MemorySessionStore
 import kotlinx.coroutines.test.runTest
@@ -13,6 +15,20 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class HomeFeatureTest {
+    @Test
+    fun forwardsWebsiteMoreUrlAndOmitsUnavailableTrailerRail() = runTest {
+        val moreUrl = "https://mirror.example/search?genre=Cosplay&sort=最新上傳"
+        val home = homePage(userId = null, username = null).copy(sections = listOf(
+            HomeSection("cosplay", "cosplay", listOf(HanimeInfo("Example", "1", null, null)), moreUrl),
+            HomeSection("newAnimeTrailer", "newAnimeTrailer", emptyList(), "https://mirror.example/search?genre=新番預告"),
+        ))
+        val snapshot = HomeFeature(repository = FakeHomeRepository(home)).loadHome()
+
+        assertEquals(1, snapshot.sectionCount)
+        assertEquals("cosplay", snapshot.homeSectionAt(0)?.key)
+        assertEquals(moreUrl, snapshot.homeSectionAt(0)?.moreUrl)
+    }
+
     @Test
     fun loadHomeClearsExpiredConfirmedLoginSession() = runTest {
         val store = MemorySessionStore(listOf(LoginSessionMarker.cookie()))

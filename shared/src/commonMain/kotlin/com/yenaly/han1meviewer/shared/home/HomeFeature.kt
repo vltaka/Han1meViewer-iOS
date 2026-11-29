@@ -44,6 +44,7 @@ class HomeFeature(
                     key = section.key,
                     title = section.key,
                     videos = videos.take(MAX_SECTION_VIDEOS),
+                    moreUrl = section.moreUrl,
                 )
             }
         }
@@ -89,6 +90,7 @@ data class HomeSectionSnapshot(
     val key: String,
     val title: String,
     private val videos: List<HomeVideoSnapshot>,
+    val moreUrl: String? = null,
 ) {
     fun videoCount(): Int = videos.size
 

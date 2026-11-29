@@ -221,6 +221,40 @@ struct SearchFilterState: Equatable {
 }
 
 extension SearchFilterState {
+    /// Use the website's actual More link, rather than assuming every
+    /// category has the same default sort. Unknown option keys are preserved.
+    static func websiteLink(_ rawURL: String, catalog: SearchOptionCatalog) -> (keyword: String, filters: SearchFilterState)? {
+        guard let components = URLComponents(string: rawURL),
+              components.path.split(separator: "/").last == "search" else { return nil }
+        // URLComponents handles percent escapes, but HTML form query strings
+        // also encode spaces as + (not a literal plus).
+        let query = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20") ?? ""
+        var decoded = URLComponents()
+        decoded.percentEncodedQuery = query
+        let items = decoded.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        func option(_ key: String?, in options: [SearchFilterOption]) -> SearchFilterOption? {
+            guard let key, !key.isEmpty, key != "全部" else { return nil }
+            return options.first { $0.searchKey == key }
+                ?? SearchFilterOption(lang: nil, name: key, searchKey: key)
+        }
+        func choices(_ name: String, in options: [SearchFilterOption]) -> Set<SearchFilterOption> {
+            Set(items.filter { $0.name == name || $0.name == "\(name)[]" }
+                .compactMap { option($0.value, in: options) })
+        }
+        var state = SearchFilterState()
+        state.genre = option(value("genre"), in: catalog.genres)
+        state.sort = option(value("sort"), in: catalog.sortOptions)
+        state.duration = option(value("duration"), in: catalog.durations)
+        state.releaseDate = option(value("date"), in: catalog.releaseDates)
+        state.tags = choices("tags", in: catalog.tagSections.flatMap { $0.options })
+        state.brands = choices("brands", in: catalog.brands)
+        state.broad = ["on", "true", "1"].contains(value("broad") ?? "")
+        return (value("query") ?? "", state)
+    }
+
     static func homeSection(key: String, catalog: SearchOptionCatalog) -> SearchFilterState {
         var state = SearchFilterState()
         if AppDomain.isAVSite {
@@ -285,8 +319,14 @@ extension SearchFilterState {
             state.genre = catalog.genres.firstSearchKey("MMD")
         case "cosplay":
             state.genre = catalog.genres.firstSearchKey("Cosplay")
+        case "newAnimeTrailer":
+            state.genre = catalog.genres.firstSearchKey("新番預告")
+                ?? SearchFilterOption(lang: nil, name: "新番預告", searchKey: "新番預告")
         default:
             break
+        }
+        if ["shortEpisodeAnime", "motionAnime", "threeDCG", "twoPointFiveDAnime", "twoDAnime", "aiGenerated", "mmd", "cosplay"].contains(key) {
+            state.sort = catalog.sortOptions.firstSearchKey("最新上傳")
         }
         return state
     }

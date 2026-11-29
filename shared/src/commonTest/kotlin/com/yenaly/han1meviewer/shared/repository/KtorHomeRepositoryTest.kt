@@ -9,8 +9,68 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class KtorHomeRepositoryTest {
+    @Test
+    fun loadsTrailerRailFromItsRealNavigationLinkNotCosplay() = runTest {
+        val paths = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            paths += request.url.encodedPath
+            if (request.url.encodedPath == "/search") {
+                assertEquals("新番預告", request.url.parameters["genre"])
+                assertEquals("1", request.url.parameters["page"])
+                respond("""<html><body><div class="content-padding-new">
+                    <div class="horizontal-card"><a href="/watch?v=7777"></a>
+                    <img src="/trailer.jpg"><div class="title">Trailer</div></div>
+                    </div></body></html>""", HttpStatusCode.OK)
+            } else {
+                respond(homeWithTrailerNavigation(), HttpStatusCode.OK)
+            }
+        }
+        val repository = KtorHomeRepository(
+            sessionStore = MemorySessionStore(), baseUrl = "https://mirror.example",
+            client = testHttpClient(engine), parser = KsoupHtmlParser("https://mirror.example"),
+        )
+
+        val home = repository.getHomePage()
+
+        assertEquals(listOf("/", "/search"), paths)
+        assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
+        val trailer = home.sections.single { it.key == "newAnimeTrailer" }
+        assertEquals("7777", trailer.items.single().videoCode)
+        assertTrue(trailer.moreUrl.orEmpty().contains("genre="))
+    }
+
+    @Test
+    fun optionalTrailerFailureKeepsOtherHomeSectionsAndNeverCopiesCosplay() = runTest {
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/search") error("Trailer temporarily unavailable")
+            respond(homeWithTrailerNavigation(), HttpStatusCode.OK)
+        }
+        val repository = KtorHomeRepository(
+            sessionStore = MemorySessionStore(), baseUrl = "https://mirror.example",
+            client = testHttpClient(engine), parser = KsoupHtmlParser("https://mirror.example"),
+        )
+
+        val home = repository.getHomePage()
+
+        assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
+        assertTrue(home.sections.single { it.key == "newAnimeTrailer" }.items.isEmpty())
+    }
+
+    private fun homeWithTrailerNavigation() = """
+        <html><body>
+          <a class="home-genre-tabs" href="/search?genre=新番預告">Trailers</a>
+          <div id="home-rows-wrapper">
+            <a class="horizontal-row-title" href="/search?genre=Cosplay&amp;sort=最新上傳">Cosplay</a>
+            <div><div class="horizontal-card"><a href="/watch?v=123"></a>
+              <img src="/cosplay.jpg"><div class="title">Cosplay</div>
+            </div></div>
+          </div>
+        </body></html>
+    """.trimIndent()
+
     @Test
     fun requestsCustomHomepagePathExactly() = runTest {
         var requestedUrl = ""

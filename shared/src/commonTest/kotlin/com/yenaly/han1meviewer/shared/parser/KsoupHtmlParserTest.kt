@@ -73,13 +73,12 @@ class KsoupHtmlParserTest {
     }
 
     @Test
-    fun parsesNewAnimeTrailerAsSimplifiedUnitsAtIndex12() {
-        // Build 13 rows (0..12). Row 12 holds simplified trailer anchors
-        // (a > img + div.home-rows-videos-title), matching Android's index-12
-        // trailer parse for the non-AV layout.
+    fun parsesNewAnimeTrailerOnlyFromItsOwnHeading() {
+        // A real trailer heading is required: no positional Cosplay alias.
         val rowHtml = (0..12).joinToString(separator = "\n") { index ->
             if (index == 12) {
                 """
+                <a class="horizontal-row-title" href="/search?genre=新番預告">Trailers</a>
                 <div>
                   <a href="/watch?v=7777"><img src="/t.jpg"><div class="home-rows-videos-title">Trailer A</div></a>
                   <a href="/watch?v=7778"><img src="/t2.jpg"><div class="home-rows-videos-title">Trailer B</div></a>
@@ -110,6 +109,81 @@ class KsoupHtmlParserTest {
         assertNotNull(trailer)
         assertEquals(listOf("7777", "7778"), trailer.items.map { it.videoCode })
         assertEquals(HanimeItemType.Simplified, trailer.items.first().itemType)
+        assertTrue(trailer.moreUrl.orEmpty().endsWith("/search?genre=新番預告"))
+    }
+
+    @Test
+    fun headingLinksBindSectionsDespiteAdsAndReordering() {
+        val html = """
+            <html><body><div id="home-rows-wrapper">
+              <a class="horizontal-row-title" href="/search?genre=Cosplay&amp;sort=最新上傳">Cosplay</a>
+              <div><div class="hidden-xs hidden-sm ad"></div></div>
+              <a class="horizontal-row-title" href="/search?sort=最新上傳">Latest</a>
+              <div><div class="horizontal-card"><a href="/watch?v=9001"></a>
+                <img src="/cover.jpg"><div class="title">Latest</div>
+              </div></div>
+            </div></body></html>
+        """.trimIndent()
+
+        val home = parser.parseHome(html)
+
+        assertEquals(listOf("latestHanime"), home.sections.map { it.key })
+        assertEquals("https://hanime1.me/search?sort=最新上傳", home.sections.single().moreUrl)
+    }
+
+    @Test
+    fun headerlessLegacyRowsNeverCreateTrailerFromCosplay() {
+        val rows = (0..12).joinToString("\n") { index ->
+            """<div><div class="horizontal-card"><a href="/watch?v=${1000 + index}"></a>
+                <img src="/cover.jpg"><div class="title">Row</div></div></div>"""
+        }
+        val home = parser.parseHome("<html><body><div id=\"home-rows-wrapper\">$rows</div></body></html>")
+
+        assertTrue(home.sections.none { it.key == "newAnimeTrailer" })
+        assertEquals("1012", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
+    }
+
+    @Test
+    fun homepageUsesEachWebsiteLinkRegardlessOfPosition() {
+        val links = listOf(
+            "sort=最新上市" to "latestRelease", "sort=最新上傳" to "latestHanime",
+            "genre=裏番" to "ecchiAnime", "genre=泡麵番&sort=最新上傳" to "shortEpisodeAnime",
+            "genre=Motion+Anime&sort=最新上傳" to "motionAnime", "genre=3DCG&sort=最新上傳" to "threeDCG",
+            "genre=2.5D&sort=最新上傳" to "twoPointFiveDAnime", "genre=2D動畫&sort=最新上傳" to "twoDAnime",
+            "genre=AI生成&sort=最新上傳" to "aiGenerated", "genre=MMD&sort=最新上傳" to "mmd",
+            "genre=Cosplay&sort=最新上傳" to "cosplay", "sort=他們在看" to "watchingNow",
+        ).reversed()
+        val rows = links.mapIndexed { index, (query, _) ->
+            """<div class="ad"></div>
+              <a class="horizontal-row-title" href="/search?${query.replace("&", "&amp;")}">Section</a>
+              <div><div class="horizontal-card"><a href="/watch?v=${5000 + index}"></a>
+                <img src="/cover.jpg"><div class="title">Example</div></div></div>"""
+        }.joinToString("\n")
+        val home = parser.parseHome("<html><body><div id=\"home-rows-wrapper\">$rows</div></body></html>")
+
+        assertEquals(links.map { it.second }, home.sections.map { it.key })
+        home.sections.forEachIndexed { index, section ->
+            assertEquals((5000 + index).toString(), section.items.single().videoCode)
+            assertEquals("https://hanime1.me/search?${links[index].first}", section.moreUrl)
+        }
+    }
+
+    @Test
+    fun avLinksMapSubtitleAndRankingsWithoutAnimeAliases() {
+        val html = """<html><body><div id="home-rows-wrapper">
+            <a class="horizontal-row-title" href="/search?tags%5B%5D=中文字幕&amp;sort=最新上傳">Subtitles</a>
+            <div><div class="horizontal-card"><a href="/watch?v=1"></a><img src="/a.jpg"><div class="title">One</div></div></div>
+            <a class="horizontal-row-title" href="/search?sort=本日排行">Daily</a>
+            <div><div class="horizontal-card"><a href="/watch?v=2"></a><img src="/a.jpg"><div class="title">Two</div></div></div>
+            <a class="horizontal-row-title" href="/search?sort=本月排行">Monthly</a>
+            <div><div class="horizontal-card"><a href="/watch?v=3"></a><img src="/a.jpg"><div class="title">Three</div></div></div>
+            <a class="horizontal-row-title" href="/search?genre=unknown&amp;sort=最新上傳">Unknown</a>
+            <div><div class="horizontal-card"><a href="/watch?v=4"></a><img src="/a.jpg"><div class="title">Four</div></div></div>
+          </div></body></html>"""
+        val home = KsoupHtmlParser("https://javchu.com").parseHome(html)
+
+        assertEquals(listOf("aiGenerated", "mmd", "cosplay"), home.sections.map { it.key })
+        assertEquals(listOf("1", "2", "3"), home.sections.flatMap { it.items }.map { it.videoCode })
     }
 
     @Test

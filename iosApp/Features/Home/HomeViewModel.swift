@@ -115,7 +115,8 @@ struct HomeScreenSnapshot {
             return HomeSectionRow(
                 key: section.key,
                 title: HomeSectionRow.localizedTitle(for: section.key, isAVSite: AppDomain.isAVSite),
-                videos: videos
+                videos: videos,
+                moreURL: section.moreUrl
             )
         }
     }
@@ -136,6 +137,7 @@ struct HomeSectionRow: Identifiable {
     let key: String
     let title: String
     let videos: [HomeVideoRow]
+    var moreURL: String? = nil
 
     var id: String { key }
 

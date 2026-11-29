@@ -109,8 +109,17 @@ final class SearchViewModel: PaginatedViewModel<SearchScreenSnapshot> {
     }
 
     func openHomeSection(_ request: SearchLaunchRequest, catalog: SearchOptionCatalog) {
-        let filters = SearchFilterState.homeSection(key: request.sectionKey, catalog: catalog)
-        search(keyword: "", filters: filters, recordHistory: false)
+        if let moreURL = request.moreURL,
+           let query = SearchFilterState.websiteLink(moreURL, catalog: catalog) {
+            search(keyword: query.keyword, filters: query.filters, recordHistory: false)
+        } else {
+            let filters = SearchFilterState.homeSection(key: request.sectionKey, catalog: catalog)
+            search(keyword: "", filters: filters, recordHistory: false)
+        }
+    }
+
+    func applyHomeSectionFilters(_ filters: SearchFilterState) {
+        search(keyword: currentKeyword, filters: filters, recordHistory: false)
     }
 
     func resetFilters() {
@@ -143,7 +152,9 @@ final class SearchViewModel: PaginatedViewModel<SearchScreenSnapshot> {
                 )
             }
             guard !Task.isCancelled, generation == currentGeneration else { return }
-            let screenSnapshot = SearchScreenSnapshot(snapshot, appendingTo: existingSnapshot)
+            // A first-page refresh replaces the old results instead of
+            // retaining stale pages from the previously loaded grid.
+            let screenSnapshot = SearchScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
             if currentRecordHistory && page == 1 {
                 loadHistory()
             }
@@ -152,7 +163,7 @@ final class SearchViewModel: PaginatedViewModel<SearchScreenSnapshot> {
             return
         } catch {
             guard !Task.isCancelled, generation == currentGeneration else { return }
-            applyLoadError(error, appendingTo: existingSnapshot)
+            applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
         }
     }
     private static func encodeFilterData(_ filters: SearchFilterState) -> String {

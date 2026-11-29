@@ -79,11 +79,28 @@ struct ArtistVideosView: View {
                     .presentationDetents([.medium, .large])
                 }
         }
-        .navigationTitle(title)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if isHomeSection {
+                HomeSectionFilterBar(
+                    catalog: SearchOptionCatalog.shared,
+                    filters: viewModel.filters,
+                    onApply: applyHomeSectionFilters
+                )
+            }
+        }
+        .navigationTitle(isHomeSection ? "" : title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .hidesTabBarOnAppear()
         .logScreen("VideoGrid \(title)")
         .toolbar {
+            if isHomeSection {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Text(title)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+            }
             if isCustomizableGrid {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showingCoverSettings = true } label: {
@@ -97,6 +114,19 @@ struct ArtistVideosView: View {
         .onAppear {
             guard !didStartLoading else { return }
             didStartLoading = true
+            load()
+        }
+    }
+
+    private func applyHomeSectionFilters(_ filters: SearchFilterState) {
+        guard isHomeSection, filters != viewModel.filters else { return }
+        viewModel.applyHomeSectionFilters(filters)
+    }
+
+    private func retryLoad() {
+        if isHomeSection {
+            viewModel.load()
+        } else {
             load()
         }
     }
@@ -136,7 +166,7 @@ struct ArtistVideosView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("重试") {
-                    load()
+                    retryLoad()
                 }
                 .buttonStyle(.borderedProminent)
                 CloudflareVerifyButton(errorMessage: message)
