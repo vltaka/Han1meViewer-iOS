@@ -16,7 +16,9 @@ class KtorHomeRepositoryTest {
     fun loadsTrailerRailFromItsRealNavigationLinkNotCosplay() = runTest {
         val paths = mutableListOf<String>()
         val engine = MockEngine { request ->
-            paths += request.url.encodedPath
+            // A URL without an explicit slash has an empty encodedPath in
+            // MockEngine; both forms represent the site's root resource.
+            paths += request.url.encodedPath.ifEmpty { "/" }
             if (request.url.encodedPath == "/search") {
                 assertEquals("新番預告", request.url.parameters["genre"])
                 assertEquals("1", request.url.parameters["page"])
@@ -35,7 +37,7 @@ class KtorHomeRepositoryTest {
 
         val home = repository.getHomePage()
 
-        assertEquals(listOf("/", "/search"), paths)
+        assertEquals(listOf("/", "/search"), paths, "Expected the homepage followed by its trailer endpoint")
         assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
         val trailer = home.sections.single { it.key == "newAnimeTrailer" }
         assertEquals("7777", trailer.items.single().videoCode)
@@ -44,7 +46,9 @@ class KtorHomeRepositoryTest {
 
     @Test
     fun optionalTrailerFailureKeepsOtherHomeSectionsAndNeverCopiesCosplay() = runTest {
+        val paths = mutableListOf<String>()
         val engine = MockEngine { request ->
+            paths += request.url.encodedPath.ifEmpty { "/" }
             if (request.url.encodedPath == "/search") error("Trailer temporarily unavailable")
             respond(homeWithTrailerNavigation(), HttpStatusCode.OK)
         }
@@ -55,6 +59,7 @@ class KtorHomeRepositoryTest {
 
         val home = repository.getHomePage()
 
+        assertEquals(listOf("/", "/search"), paths, "The optional trailer request must actually run and fail")
         assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
         assertTrue(home.sections.single { it.key == "newAnimeTrailer" }.items.isEmpty())
     }

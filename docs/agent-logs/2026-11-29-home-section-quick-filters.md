@@ -43,3 +43,11 @@
 - 真实更多链接带上的类型、排序、日期、时长、多值标签、品牌、模糊匹配与关键词按原值解码。`Motion+Anime` 的加号解码为空格，编码的 `%2B` 保留加号；未知选项 key 保留，不静默丢条件。
 - 已核对：裏番/日本AV的更多不额外指定排序；泡面番与其他普通类型栏目带 `sort=最新上傳`；最新上市/最新上传/他们在看与日/月排行采用各自真实排序；AV 中文字幕使用 `tags[]=中文字幕`。
 - 新增 parser 语义关联/广告重排/未知栏目/预告与 Cosplay 隔离、默认链接转发、预告补抓成功/失败和共享快照转发测试，交已有 JVM CI 执行。
+
+## CI #21 测试修复
+
+- 远端 `fc0f379` 的 iOS App Build #21 在 `:shared:jvmTest` 失败：Kotlin 主代码与测试源码已编译，87 项测试中仅 `loadsTrailerRailFromItsRealNavigationLinkNotCosplay` 失败；尚未执行 Swift 构建。
+- 日志只给出 `AssertionError` 与测试入口行，未输出 expected/actual。结合源码，首要问题是无尾斜杠主页 URL 的空 `encodedPath` 与严格要求 `/` 的路径断言不一致；仅在测试记录中将空路径规范化为根路径，保留主页→预告请求顺序及内容隔离断言，最终根因以新 CI 结果确认。
+- 撤去上轮中断时遗留的两处 `withContext(Dispatchers.Default)` 临时包装，两个测试均直接调用 `repository.getHomePage()`；生产代码、调度器与超时策略未变。
+- 成功用例补充请求顺序断言说明，失败用例新增请求顺序断言，确保实际发出并经历失败的预告请求，防止未进入可选请求分支却误判通过。
+- 本地仍无 JVM/Xcode，修复后的原生测试结果以新一轮 CI 为准。
