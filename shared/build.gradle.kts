@@ -54,6 +54,14 @@ kotlin {
     }
 }
 
+// Keep assertion messages and causes visible in CI instead of only the
+// coroutine test entry line, so failures can be diagnosed from job logs.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
 sqldelight {
     databases {
         create("Han1meDatabase") {

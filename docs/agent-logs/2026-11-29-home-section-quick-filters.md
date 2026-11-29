@@ -51,3 +51,13 @@
 - 撤去上轮中断时遗留的两处 `withContext(Dispatchers.Default)` 临时包装，两个测试均直接调用 `repository.getHomePage()`；生产代码、调度器与超时策略未变。
 - 成功用例补充请求顺序断言说明，失败用例新增请求顺序断言，确保实际发出并经历失败的预告请求，防止未进入可选请求分支却误判通过。
 - 本地仍无 JVM/Xcode，修复后的原生测试结果以新一轮 CI 为准。
+
+## CI #22 测试时钟修复
+
+- `3853c4b` 的 CI #22 仍为 87 项中 1 项失败，错误由路径断言的 `AssertionError` 变为同一成功用例的 `NoSuchElementException`；尚未进入 Swift 构建。请求顺序断言位于取栏目/视频之前，当前错误已越过路径断言。
+- 对照成功与失败降级用例、相同主页夹具及已通过的普通搜索卡片解析测试，问题指向成功补抓后空预告列表上的 `single()`。原日志仍无完整异常栈，不能把这一定位说成完整报告已证实。
+- 仓库在 `withTimeoutOrNull(5_000)` 内用 `Dispatchers.Default` 解析 HTML，而测试直接在 `runTest` 中发起调用，混用了测试虚拟时钟和真实调度器。测试调度器可在等待真实解析时推进五秒，提前走超时降级。上轮只修根路径并撤去完整调用的真实调度上下文，遗漏了这项风险。
+- 本轮两个预告仓库测试均在 `withContext(Dispatchers.Default)` 内调用 `repository.getHomePage()`，让可选超时与解析统一使用真实时间；保留请求参数、请求顺序、Cosplay/预告隔离和失败降级断言。应用生产代码与五秒超时值不变。
+- 成功用例显式断言恰有一个预告栏目，且视频代码列表恰为 `[7777]`，使空列表或栏目缺失直接报告实际结果；未删除或放宽断言。
+- Gradle JVM 测试改为完整异常输出，后续日志保留断言说明与异常原因；工作流文件不变。本地静态契约检查重新执行，JVM/Swift 编译仍需新 CI 验证。
+- 调度行为参考：Kotlin `runTest` API 的 Task scheduling 一节（https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-test/kotlinx.coroutines.test/run-test.html）；完整异常格式参考 Gradle TestLogging 的 `exceptionFormat` 属性（https://docs.gradle.org/current/dsl/org.gradle.api.tasks.testing.logging.TestLogging.html）。

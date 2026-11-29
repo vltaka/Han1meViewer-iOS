@@ -7,8 +7,11 @@ import com.yenaly.han1meviewer.shared.test.runTest
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class KtorHomeRepositoryTest {
@@ -35,12 +38,20 @@ class KtorHomeRepositoryTest {
             client = testHttpClient(engine), parser = KsoupHtmlParser("https://mirror.example"),
         )
 
-        val home = repository.getHomePage()
+        // The optional timeout must use real time, like the parser's Default
+        // dispatcher; runTest could otherwise skip five seconds while parsing.
+        val home = withContext(Dispatchers.Default) { repository.getHomePage() }
 
         assertEquals(listOf("/", "/search"), paths, "Expected the homepage followed by its trailer endpoint")
         assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
-        val trailer = home.sections.single { it.key == "newAnimeTrailer" }
-        assertEquals("7777", trailer.items.single().videoCode)
+        val trailer = assertNotNull(
+            home.sections.singleOrNull { it.key == "newAnimeTrailer" },
+            "Expected exactly one trailer section; section keys: ${home.sections.map { it.key }}",
+        )
+        assertEquals(
+            listOf("7777"), trailer.items.map { it.videoCode },
+            "The successful trailer response must populate the trailer section",
+        )
         assertTrue(trailer.moreUrl.orEmpty().contains("genre="))
     }
 
@@ -57,7 +68,9 @@ class KtorHomeRepositoryTest {
             client = testHttpClient(engine), parser = KsoupHtmlParser("https://mirror.example"),
         )
 
-        val home = repository.getHomePage()
+        // The optional timeout must use real time, like the parser's Default
+        // dispatcher; runTest could otherwise skip five seconds while parsing.
+        val home = withContext(Dispatchers.Default) { repository.getHomePage() }
 
         assertEquals(listOf("/", "/search"), paths, "The optional trailer request must actually run and fail")
         assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
