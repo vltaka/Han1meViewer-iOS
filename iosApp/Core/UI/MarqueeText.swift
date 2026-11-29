@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Single-line text that auto-scrolls horizontally when its content
-overflows the available width, otherwise renders as a regular Text.
+/// overflows the available width, otherwise renders as a regular Text.
 ///
 /// Uses a "cylinder" pattern when scrolling: two copies of the text laid
 /// out side-by-side with a fixed gap, the whole pair sliding leftward
