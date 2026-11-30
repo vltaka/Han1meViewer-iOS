@@ -13,21 +13,28 @@ func close(_ actual: CGFloat, _ expected: CGFloat) -> Bool {
     abs(actual - expected) < 0.0001
 }
 
-expect(VideoCoverScope.home.widthKey != VideoCoverSizing.gridColumnCountKey, "Home width and grid column preferences must be independent")
-expect(VideoCoverScope.home.aspectRatioKey != VideoCoverScope.homeSection.aspectRatioKey, "Ratio preferences must be independent")
-expect(Set([
-    VideoCoverSizing.homeWidthKey, VideoCoverScope.home.aspectRatioKey,
-    VideoCoverSizing.gridColumnCountKey, VideoCoverScope.homeSection.aspectRatioKey
-]).count == 4, "Each active preference needs its own key")
-expect(VideoCoverScope.home.showsCoverWidth, "Home must keep its cover-width controls")
-expect(!VideoCoverScope.homeSection.showsCoverWidth, "Show More must use columns instead of cover width")
-expect(!VideoCoverScope.artist.showsCoverWidth, "Artist settings must keep columns and ratio only")
+expect(VideoCoverScope.home.widthKey == VideoCoverSizing.homeWidthKey, "Home width must use its dedicated key")
+expect(VideoCoverScope.homeSection.widthKey == VideoCoverSizing.gridWidthKey, "Show More legacy width key must remain scoped")
+expect(VideoCoverScope.artist.widthKey == nil, "Artist settings must not reuse a cover-width key")
+expect(VideoCoverScope.tagResults.widthKey == nil, "Tag results must not reuse a cover-width key")
+expect(VideoCoverScope.home.aspectRatioKey == VideoCoverSizing.homeAspectRatioKey, "Home ratio must have its own key")
+expect(VideoCoverScope.homeSection.aspectRatioKey == VideoCoverSizing.gridAspectRatioKey, "Show More ratio must have its own key")
+expect(VideoCoverScope.artist.aspectRatioKey == VideoCoverSizing.artistAspectRatioKey, "Artist ratio must have its own key")
+expect(VideoCoverScope.tagResults.aspectRatioKey == VideoCoverSizing.tagResultsAspectRatioKey, "Tag results ratio must have its own key")
+let scopedPreferenceKeys = [
+    VideoCoverScope.home.widthKey!, VideoCoverScope.home.aspectRatioKey,
+    VideoCoverScope.homeSection.widthKey!, VideoCoverScope.homeSection.columnCountKey!, VideoCoverScope.homeSection.aspectRatioKey,
+    VideoCoverScope.artist.columnCountKey!, VideoCoverScope.artist.aspectRatioKey,
+    VideoCoverScope.tagResults.columnCountKey!, VideoCoverScope.tagResults.aspectRatioKey
+]
+expect(Set(scopedPreferenceKeys).count == scopedPreferenceKeys.count, "Home, Show More, Artist and Tag Results preferences must be isolated")
+expect(VideoCoverScope.home.showsCoverWidth && !VideoCoverScope.home.usesColumnCountControl, "Home must expose cover width without a column-count control")
+expect(!VideoCoverScope.homeSection.showsCoverWidth && VideoCoverScope.homeSection.usesColumnCountControl, "Show More must expose its column-count control")
+expect(!VideoCoverScope.artist.showsCoverWidth && !VideoCoverScope.artist.usesColumnCountControl, "Artist must use its dedicated adaptive column control")
+expect(!VideoCoverScope.tagResults.showsCoverWidth && VideoCoverScope.tagResults.usesColumnCountControl, "Tag Results must expose its column-count control")
 expect(VideoCoverScope.homeSection.columnCountKey == VideoCoverSizing.gridColumnCountKey, "Show More columns must have their own key")
-expect(VideoCoverScope.artist.columnCountKey != VideoCoverScope.homeSection.columnCountKey, "Artist and Show More column preferences must remain independent")
-expect(VideoCoverScope.artist.widthKey == nil, "Artist preferences must not reuse a cover-width key")
-expect(VideoCoverScope.artist.aspectRatioKey == VideoCoverSizing.artistAspectRatioKey, "Artist ratio must have a dedicated key")
 expect(VideoCoverScope.artist.columnCountKey == VideoCoverSizing.artistGridColumnCountKey, "Artist columns must have a dedicated key")
-expect(VideoCoverScope.artist.aspectRatioKey != VideoCoverScope.homeSection.aspectRatioKey, "Artist ratio must be independent of Show More")
+expect(VideoCoverScope.tagResults.columnCountKey == VideoCoverSizing.tagResultsGridColumnCountKey, "Tag Results columns must have a dedicated key")
 expect(VideoCoverSizing.defaultArtistGridColumnCount == VideoCoverSizing.automaticGridColumnCount, "Artist default must preserve adaptive columns")
 expect(VideoCoverSizing.flexibleGridColumns(columnCount: 4, spacing: 12).count == 4, "Explicit grid columns must be honored")
 expect(VideoCoverSizing.flexibleGridColumns(columnCount: 99, spacing: 12).count == VideoCoverSizing.maximumGridColumnCount, "Grid column count must be bounded")
@@ -69,8 +76,8 @@ expect(
 )
 expect(close(VideoCoverSizing.coverWidth(storedWidth: 0, originalWidth: 80, containerWidth: 320), 80), "Original narrow portrait covers must not be enlarged on reset")
 expect(close(VideoCoverSizing.aspectRatio(storedRatio: 0, originalRatio: portrait), portrait), "Reset must retain the original category ratio")
-expect(close(VideoCoverSizing.aspectRatio(storedRatio: 0.1, originalRatio: landscape), 0.5), "Custom ratio must respect the lower bound")
-expect(close(VideoCoverSizing.aspectRatio(storedRatio: 10, originalRatio: landscape), 3), "Custom ratio must respect the upper bound")
+expect(close(VideoCoverSizing.aspectRatio(storedRatio: 0.1, originalRatio: landscape), 0.25), "Custom ratio must respect the lower bound")
+expect(close(VideoCoverSizing.aspectRatio(storedRatio: 10, originalRatio: landscape), 4), "Custom ratio must respect the upper bound")
 expect(close(VideoCoverSizing.aspectRatio(storedRatio: .nan, originalRatio: portrait), portrait), "Invalid ratio must fall back to the original")
 expect(close(VideoCoverSizing.coverWidth(storedWidth: 1000, originalWidth: 184, containerWidth: 320), 272), "Oversized covers must fit narrow windows")
 expect(close(VideoCoverSizing.coverWidth(storedWidth: 1000, originalWidth: 184, containerWidth: 1024), 976), "Wider windows must allow larger covers without rewriting the preference")
@@ -111,13 +118,34 @@ for window in windows {
                 expect(close(totalWidth, availableWidth), "Flexible grid columns must use the full available width")
             }
         }
-        for ratio in [CGFloat(0.5), portrait, 1, landscape, 3] {
+        for ratio in [CGFloat(0.25), CGFloat(0.5), portrait, 1, landscape, 2, 3, 3.5, 4] {
             let resize = VideoCoverSizing.imageResizeWidth(coverWidth: width, ratio: ratio, originalRatio: landscape)
             expect(resize.isFinite && resize >= 128 && resize <= 1024, "Resize requests must remain bounded")
             expect(close((resize / 64).rounded(), resize / 64), "Resize requests must reuse size buckets")
         }
     }
 }
+
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: 0, ratio: 4, originalRatio: landscape) == 128,
+    "Zero cover width must respect the minimum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: 1, ratio: 1e-300, originalRatio: landscape) == 1024,
+    "Extremely narrow ratios must respect the maximum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: .greatestFiniteMagnitude, ratio: 0.25, originalRatio: landscape) == 1024,
+    "Extreme finite cover sizes must respect the maximum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: .infinity, ratio: 2, originalRatio: landscape) == 1024,
+    "Infinite cover sizes must respect the maximum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: 1, ratio: 1e300, originalRatio: landscape) == 128,
+    "Extremely wide ratios must respect the minimum resize bucket"
+)
 
 expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 9, containerWidth: 390, spacing: 10) == 3, "Narrow phone layouts must cap columns to a usable count")
 expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 9, containerWidth: 1600, spacing: 12) == 9, "Wide layouts must allow all nine selected columns")

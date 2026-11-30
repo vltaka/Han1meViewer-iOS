@@ -75,7 +75,8 @@ struct MineView: View {
                             title: String(localized: "稍后观看"),
                             emptyMessage: String(localized: "暂无稍后观看"),
                             feature: environment.watchLaterFeature(),
-                            environment: environment
+                            environment: environment,
+                            persistenceKey: "watch-later"
                         )
                     } label: {
                         MineMenuRow(title: "稍后观看", systemImage: "clock")
@@ -85,7 +86,8 @@ struct MineView: View {
                             title: String(localized: "收藏影片"),
                             emptyMessage: String(localized: "暂无收藏影片"),
                             feature: environment.favoriteVideoFeature(),
-                            environment: environment
+                            environment: environment,
+                            persistenceKey: "favorites"
                         )
                     } label: {
                         MineMenuRow(title: "收藏影片", systemImage: "heart")

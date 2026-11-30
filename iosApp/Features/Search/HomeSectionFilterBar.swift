@@ -9,6 +9,7 @@ struct HomeSectionFilterBar: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsTags = false
 
     private var columns: [GridItem] {
@@ -29,7 +30,7 @@ struct HomeSectionFilterBar: View {
                     isActive: !filters.tags.isEmpty
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(FilterCapsuleButtonStyle())
             .accessibilityIdentifier("homeSection.filter.tags")
 
             singleChoiceMenu(
@@ -89,6 +90,7 @@ struct HomeSectionFilterBar: View {
         } label: {
             filterLabel(title: title, value: selection?.displayName, isActive: selection != nil, defaultTitle: defaultTitle)
         }
+        .buttonStyle(FilterCapsuleButtonStyle())
         .accessibilityIdentifier(identifier)
     }
 
@@ -128,13 +130,25 @@ struct HomeSectionFilterBar: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
         .overlay {
-            RoundedRectangle(cornerRadius: 8)
+            Capsule()
                 .strokeBorder(isActive ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: 1)
         }
-        .contentShape(Rectangle())
+        .contentShape(Capsule())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isActive)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct FilterCapsuleButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
@@ -177,27 +191,43 @@ private struct HomeSectionTagSheet: View {
                 }
                 ForEach(catalog.tagSections) { section in
                     Section {
-                        ForEach(section.options) { option in
-                            Button {
-                                if draft.tags.contains(option) {
-                                    draft.tags.remove(option)
-                                } else {
-                                    draft.tags.insert(option)
-                                }
-                            } label: {
-                                HStack {
-                                    Text(option.displayName)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    if draft.tags.contains(option) {
-                                        Image(systemName: "checkmark")
-                                            .foregroundStyle(Color.accentColor)
+                        TagChipFlowLayout(spacing: 8, lineSpacing: 8) {
+                            ForEach(section.options) { option in
+                                let isSelected = draft.tags.contains(option)
+                                Button {
+                                    if isSelected {
+                                        draft.tags.remove(option)
+                                    } else {
+                                        draft.tags.insert(option)
                                     }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Text(option.displayName)
+                                            .lineLimit(1)
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption2.weight(.bold))
+                                        }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        isSelected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.10),
+                                        in: Capsule()
+                                    )
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
+                                    }
+                                    .contentShape(Capsule())
                                 }
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
-                            .accessibilityAddTraits(draft.tags.contains(option) ? .isSelected : [])
                         }
+                        .padding(.vertical, 6)
                     } header: {
                         Text(section.title)
                     }

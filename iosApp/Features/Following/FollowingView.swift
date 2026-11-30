@@ -10,6 +10,7 @@ struct FollowingView: View {
     @State private var pushedVideoCode: String?
     @AppStorage("following_updates_layout") private var updatesLayout = "list"
     @AppStorage("following_updates_grid_columns") private var gridColumnCount = 3
+    @AppStorage("following_updates_list_cover_width") private var listCoverWidth = 96.0
     private let videoFeature: VideoFeature
     private let commentFeature: CommentFeature
     private let searchFeature: SearchFeature
@@ -73,7 +74,7 @@ struct FollowingView: View {
                 if isGridLayout {
                     gridContent(snapshot: snapshot, containerWidth: containerWidth)
                 } else {
-                    listContent(snapshot: snapshot)
+                    listContent(snapshot: snapshot, containerWidth: containerWidth)
                 }
             }
             .navigationDestination(
@@ -112,7 +113,7 @@ struct FollowingView: View {
     // List must own individual list rows, never one row containing the whole
     // video grid. A self-sizing List cell measures that grid's complete height,
     // creating offscreen cards/images and firing pagination before scrolling.
-    private func listContent(snapshot: FollowingScreenSnapshot) -> some View {
+    private func listContent(snapshot: FollowingScreenSnapshot, containerWidth: CGFloat) -> some View {
         List {
             if !snapshot.artists.isEmpty {
                 Section {
@@ -122,6 +123,21 @@ struct FollowingView: View {
                 }
             }
             Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("列表封面大小")
+                        Spacer()
+                        Text("\(Int(effectiveListCoverWidth(containerWidth))) pt")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: Binding(
+                        get: { Double(effectiveListCoverWidth(containerWidth)) },
+                        set: { listCoverWidth = $0 }
+                    ), in: 64...maximumListCoverWidth(containerWidth), step: 4)
+                    .accessibilityLabel("列表封面大小")
+                }
+                .padding(.vertical, 4)
                 if snapshot.videos.isEmpty {
                     emptyUpdates
                 } else {
@@ -133,7 +149,7 @@ struct FollowingView: View {
                                 commentFeature: commentFeature
                             )
                         } label: {
-                            FollowingVideoRowView(video: video)
+                            FollowingVideoRowView(video: video, coverWidth: effectiveListCoverWidth(containerWidth))
                         }
                         .onAppear {
                             viewModel.loadMoreIfNeeded(currentItemID: video.id)
@@ -290,6 +306,14 @@ struct FollowingView: View {
         updatesLayout == "grid"
     }
 
+    private func maximumListCoverWidth(_ containerWidth: CGFloat) -> Double {
+        Double(max(68, min(360, (containerWidth - 84) * 0.5)))
+    }
+
+    private func effectiveListCoverWidth(_ containerWidth: CGFloat) -> CGFloat {
+        CGFloat(min(maximumListCoverWidth(containerWidth), max(64, listCoverWidth.isFinite ? listCoverWidth : 96)))
+    }
+
     private var effectiveGridColumnCount: Int {
         min(VideoCoverSizing.maximumGridColumnCount, max(1, gridColumnCount))
     }
@@ -347,11 +371,12 @@ private struct FollowingArtistCell: View {
 
 private struct FollowingVideoRowView: View {
     let video: FollowingVideoRow
+    let coverWidth: CGFloat
 
     var body: some View {
         HStack(spacing: 12) {
-            CachedRemoteImage(urlString: video.coverUrl, resizeWidth: 96)
-                .frame(width: 96, height: 54)
+            CachedRemoteImage(urlString: video.coverUrl, resizeWidth: min(1024, max(128, (coverWidth / 64).rounded(.up) * 64)))
+                .frame(width: coverWidth, height: coverWidth * 9 / 16)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
             VStack(alignment: .leading, spacing: 4) {

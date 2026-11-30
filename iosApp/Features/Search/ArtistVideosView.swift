@@ -31,6 +31,8 @@ struct ArtistVideosView: View {
     @AppStorage(VideoCoverSizing.gridAspectRatioKey) private var storedCoverRatio = VideoCoverSizing.automatic
     @AppStorage(VideoCoverSizing.artistAspectRatioKey) private var storedArtistCoverRatio = VideoCoverSizing.automatic
     @AppStorage(VideoCoverSizing.artistGridColumnCountKey) private var storedArtistGridColumnCount = VideoCoverSizing.defaultArtistGridColumnCount
+    @AppStorage(VideoCoverSizing.tagResultsAspectRatioKey) private var storedTagCoverRatio = VideoCoverSizing.automatic
+    @AppStorage(VideoCoverSizing.tagResultsGridColumnCountKey) private var storedTagColumnCount = VideoCoverSizing.defaultGridColumnCount
 
     enum Mode {
         case artist(String)
@@ -98,7 +100,10 @@ struct ArtistVideosView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Text(title)
                         .font(.headline)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                 }
             }
             if isCustomizableGrid {
@@ -269,12 +274,18 @@ struct ArtistVideosView: View {
         }
     }
 
+    private var isTagPage: Bool {
+        if case .keyword = mode { return true }
+        return false
+    }
+
     private var isCustomizableGrid: Bool {
-        isHomeSection || isArtistPage
+        isHomeSection || isArtistPage || isTagPage
     }
 
     private var coverSettingsScope: VideoCoverScope {
-        isArtistPage ? .artist : .homeSection
+        if isTagPage { return .tagResults }
+        return isArtistPage ? .artist : .homeSection
     }
 
     private var usesPhonePortraitGrid: Bool {
@@ -287,6 +298,8 @@ struct ArtistVideosView: View {
             storedRatio = storedArtistCoverRatio
         } else if isHomeSection {
             storedRatio = storedCoverRatio
+        } else if isTagPage {
+            storedRatio = storedTagCoverRatio
         } else {
             return nil
         }
@@ -302,9 +315,9 @@ struct ArtistVideosView: View {
     }
 
     private func originalCoverWidth(containerWidth: CGFloat) -> CGFloat {
-        if isHomeSection {
+        if isHomeSection || isTagPage {
             return VideoCoverSizing.gridCoverWidth(
-                columnCount: storedColumnCount,
+                columnCount: isTagPage ? storedTagColumnCount : storedColumnCount,
                 containerWidth: containerWidth,
                 spacing: gridColumnSpacing
             )
@@ -334,7 +347,7 @@ struct ArtistVideosView: View {
                 originalRatio: coverLayout.aspectRatio
             )
         }
-        guard isHomeSection else { return 172 }
+        guard isHomeSection || isTagPage else { return 172 }
         return VideoCoverSizing.imageResizeWidth(
             coverWidth: effectiveCoverWidth(containerWidth: containerWidth),
             ratio: customCoverRatio ?? coverLayout.aspectRatio,
@@ -343,9 +356,9 @@ struct ArtistVideosView: View {
     }
 
     private func gridColumns(containerWidth: CGFloat) -> [GridItem] {
-        if isHomeSection {
+        if isHomeSection || isTagPage {
             return VideoCoverSizing.gridColumns(
-                columnCount: storedColumnCount,
+                columnCount: isTagPage ? storedTagColumnCount : storedColumnCount,
                 containerWidth: containerWidth,
                 spacing: gridColumnSpacing
             )

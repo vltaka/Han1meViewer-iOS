@@ -9,6 +9,7 @@ import UIKit
 /// user did NOT want).
 struct PopToRootOnSignal: UIViewControllerRepresentable {
     let signal: UUID
+    var onRootSelection: (() -> Void)? = nil
     typealias UIViewControllerType = PopToRootViewController
 
     func makeUIViewController(context: Context) -> PopToRootViewController {
@@ -22,8 +23,9 @@ struct PopToRootOnSignal: UIViewControllerRepresentable {
         uiViewController.lastSignal = signal
         // popToRoot must run after the current SwiftUI update cycle so the
         // navigation stack is in a stable state.
+        let onRootSelection = self.onRootSelection
         DispatchQueue.main.async {
-            uiViewController.popNavigationToRoot()
+            uiViewController.popNavigationToRoot(onRootSelection: onRootSelection)
         }
     }
 }
@@ -31,10 +33,15 @@ struct PopToRootOnSignal: UIViewControllerRepresentable {
 final class PopToRootViewController: UIViewController {
     var lastSignal: UUID?
 
-    func popNavigationToRoot() {
+    func popNavigationToRoot(onRootSelection: (() -> Void)? = nil) {
         guard let nav = navigationControllerInChain else { return }
-        guard nav.viewControllers.count > 1 else { return }
-        nav.popToRootViewController(animated: true)
+        if nav.viewControllers.count > 1 {
+            nav.popToRootViewController(animated: true)
+        } else if nav.transitionCoordinator == nil, nav.presentedViewController == nil {
+            // A reselect while already at the root may open a root-only action.
+            // Never present it during a push/pop or on top of another sheet.
+            onRootSelection?()
+        }
     }
 
     private var navigationControllerInChain: UINavigationController? {

@@ -23,6 +23,7 @@ struct Han1meViewerApp: App {
     /// and their resources released; the tab's root view itself is NOT
     /// rebuilt.
     @State private var homeTabPopSignal = UUID()
+    @State private var homeTabIsReselection = false
     @State private var followingTabPopSignal = UUID()
     @State private var mineTabPopSignal = UUID()
     @State private var searchTabPopSignal = UUID()
@@ -35,6 +36,9 @@ struct Han1meViewerApp: App {
         Binding(
             get: { selectedTab },
             set: { newValue in
+                if newValue == .home {
+                    homeTabIsReselection = selectedTab == .home
+                }
                 bumpPopSignal(for: newValue)
                 selectedTab = newValue
             }
@@ -102,8 +106,11 @@ struct Han1meViewerApp: App {
     private var modernTabView: some View {
         TabView(selection: tabSelection) {
             Tab("首页", systemImage: "house.fill", value: MainTab.home) {
-                HomeView(environment: sharedEnvironment)
-                    .popsToRootWhen(signal: homeTabPopSignal)
+                HomeView(
+                    environment: sharedEnvironment,
+                    tabSelectionSignal: homeTabPopSignal,
+                    isTabReselection: homeTabIsReselection
+                )
             }
 
             Tab("关注", systemImage: "heart.fill", value: MainTab.following) {
@@ -133,8 +140,11 @@ struct Han1meViewerApp: App {
 
     private var legacyTabView: some View {
         TabView(selection: tabSelection) {
-            HomeView(environment: sharedEnvironment)
-                .popsToRootWhen(signal: homeTabPopSignal)
+            HomeView(
+                environment: sharedEnvironment,
+                tabSelectionSignal: homeTabPopSignal,
+                isTabReselection: homeTabIsReselection
+            )
                 .tabItem {
                     Label("首页", systemImage: "house")
                 }

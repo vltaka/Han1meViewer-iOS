@@ -37,15 +37,17 @@ struct VideoCardCover<Overlay: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.gray.opacity(0.18)
+        GeometryReader { geometry in
+            ZStack {
+                Color.gray.opacity(0.18)
 
-            CachedRemoteImage(urlString: urlString, resizeWidth: resizeWidth)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
+                CachedRemoteImage(urlString: urlString, resizeWidth: resizeWidth)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+            }
         }
         .aspectRatio(customAspectRatio ?? layout.aspectRatio, contentMode: .fit)
-        // Metadata must not enlarge short covers (for example 96pt at 3:1).
+        // Metadata must not enlarge short covers (for example 96pt at 4:1).
         .overlay { overlay }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }

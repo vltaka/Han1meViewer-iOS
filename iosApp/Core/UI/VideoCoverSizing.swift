@@ -5,12 +5,14 @@ enum VideoCoverScope {
     case home
     case homeSection
     case artist
+    case tagResults
 
     var widthKey: String? {
         switch self {
         case .home: VideoCoverSizing.homeWidthKey
         case .homeSection: VideoCoverSizing.gridWidthKey
         case .artist: nil
+        case .tagResults: nil
         }
     }
 
@@ -19,12 +21,15 @@ enum VideoCoverScope {
         case .home: VideoCoverSizing.homeAspectRatioKey
         case .homeSection: VideoCoverSizing.gridAspectRatioKey
         case .artist: VideoCoverSizing.artistAspectRatioKey
+        case .tagResults: VideoCoverSizing.tagResultsAspectRatioKey
         }
     }
 
     var usesColumnCountControl: Bool {
-        if case .homeSection = self { return true }
-        return false
+        switch self {
+        case .homeSection, .tagResults: true
+        case .home, .artist: false
+        }
     }
 
     var columnCountKey: String? {
@@ -32,6 +37,7 @@ enum VideoCoverScope {
         case .artist: VideoCoverSizing.artistGridColumnCountKey
         case .homeSection: VideoCoverSizing.gridColumnCountKey
         case .home: nil
+        case .tagResults: VideoCoverSizing.tagResultsGridColumnCountKey
         }
     }
 
@@ -51,6 +57,8 @@ enum VideoCoverSizing {
     static let gridAspectRatioKey = "home_section_cover_aspect_ratio"
     static let artistAspectRatioKey = "artist_video_cover_aspect_ratio"
     static let artistGridColumnCountKey = "artist_video_grid_columns"
+    static let tagResultsAspectRatioKey = "tag_results_cover_aspect_ratio"
+    static let tagResultsGridColumnCountKey = "tag_results_grid_column_count"
     static let automatic: Double = 0
     static let automaticGridColumnCount = 0
     static let defaultHomeWidth: CGFloat = 184
@@ -62,7 +70,7 @@ enum VideoCoverSizing {
     static let defaultGridColumnCount = 3
     static let gridColumnCountRange = 1...9
     static let coverSizeStepPercentage = 5.0
-    static let aspectRatioRange: ClosedRange<Double> = 0.5...3.0
+    static let aspectRatioRange: ClosedRange<Double> = 0.25...4.0
     static let cardHorizontalPadding: CGFloat = 16
     static let pageHorizontalPadding: CGFloat = 32
     static let gridSpacing: CGFloat = 12

@@ -2487,6 +2487,13 @@
         }
       }
     },
+    "online_history.sort.popular": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Most Watched" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "热门" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "熱門" } }
+      }
+    },
     "online_history.sort.oldest": {
       "localizations": {
         "en": {

@@ -5,6 +5,10 @@ import Han1meShared
 struct SearchView: View {
     @State private var keyword = ""
     @State private var isShowingFilters = false
+    @State private var isShowingDisplaySettings = false
+    @AppStorage("search_results_layout") private var resultsLayout = "list"
+    @AppStorage("search_results_grid_columns") private var storedGridColumns = 3
+    @AppStorage("search_results_list_cover_width") private var storedListCoverWidth = 96.0
     @State private var catalog = SearchOptionCatalog.empty
     @StateObject private var viewModel: SearchViewModel
     @Binding private var launchRequest: SearchLaunchRequest?
@@ -20,7 +24,12 @@ struct SearchView: View {
 
     var body: some View {
         CompatibleNavigationStack {
-            content
+            GeometryReader { container in
+                content(containerWidth: container.size.width)
+                    .sheet(isPresented: $isShowingDisplaySettings) {
+                        displaySettings(containerWidth: container.size.width)
+                    }
+            }
             .navigationTitle("搜索")
             .logScreen("Search")
             .searchable(
@@ -35,6 +44,9 @@ struct SearchView: View {
             }
             .background(SearchTextFieldReturnKeyEnabler())
             .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    resultsDisplayMenu
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         isShowingFilters = true
@@ -77,7 +89,7 @@ struct SearchView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(containerWidth: CGFloat) -> some View {
         switch viewModel.state {
         case .idle:
             idleContent
@@ -87,6 +99,7 @@ struct SearchView: View {
                 ProgressView()
                 Spacer()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message):
             VStack(spacing: 12) {
                 Image(systemName: "wifi.exclamationmark")
@@ -107,7 +120,11 @@ struct SearchView: View {
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded(let snapshot), .loadingMore(let snapshot):
-            resultList(snapshot: snapshot)
+            if isGridLayout {
+                resultGrid(snapshot: snapshot, containerWidth: containerWidth)
+            } else {
+                resultList(snapshot: snapshot, containerWidth: containerWidth)
+            }
         }
     }
 
@@ -205,7 +222,7 @@ struct SearchView: View {
         }.value
     }
 
-    private func resultList(snapshot: SearchScreenSnapshot) -> some View {
+    private func resultList(snapshot: SearchScreenSnapshot, containerWidth: CGFloat) -> some View {
         List {
             Section {
                 if snapshot.results.isEmpty {
@@ -222,41 +239,240 @@ struct SearchView: View {
                         } label: {
                             SearchResultRow(
                                 video: video,
-                                coverLayout: viewModel.filters.isHanimeOnly ? .hanimePortrait : .landscape
+                                coverLayout: resultCoverLayout,
+                                coverWidth: listCoverWidth(containerWidth: containerWidth)
                             )
                         }
                         .onAppear {
+                            guard video.id == snapshot.results.last?.id else { return }
                             viewModel.loadMoreIfNeeded(currentItemID: video.id)
                         }
                     }
                     searchFooter(snapshot: snapshot)
                 }
             } header: {
-                HStack {
-                    Text("结果")
-                    Spacer()
-                    Button {
-                        keyword = ""
-                        viewModel.showHistory()
-                    } label: {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回搜索历史")
-                    .foregroundStyle(.secondary)
-                }
+                resultsHeader
             }
         }
         .refreshable {
-            // Refresh in place (keeps the current results visible and
-            // re-runs with the active keyword/filters) instead of search(),
-            // which goes through load() → state=.loading and blanks the list
-            // to a spinner — the abrupt "list → blank → list" was the janky
-            // pull-to-refresh the user saw.
+            // Keep visible results while refreshing; changing only the layout
+            // or its dimensions must never restart the search or pagination.
             await viewModel.refresh()
         }
         .listStyle(.insetGrouped)
+    }
+
+    private func resultGrid(snapshot: SearchScreenSnapshot, containerWidth: CGFloat) -> some View {
+        let count = effectiveGridColumns(containerWidth: containerWidth)
+        let coverWidth = gridCoverWidth(containerWidth: containerWidth, columns: count)
+        return ScrollView {
+            // Keep the grid and pagination footer lazy inside the viewport,
+            // rather than measuring one large grid as a single List row.
+            LazyVStack(alignment: .leading, spacing: 12) {
+                resultsHeader
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                if snapshot.results.isEmpty {
+                    Text("没有找到结果。")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 20)
+                } else {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: count),
+                        alignment: .leading,
+                        spacing: 12
+                    ) {
+                        ForEach(snapshot.results) { video in
+                            NavigationLink {
+                                VideoDetailView(
+                                    videoCode: video.videoCode,
+                                    videoFeature: videoFeature,
+                                    commentFeature: commentFeature
+                                )
+                            } label: {
+                                SearchVideoCard(
+                                    video: video,
+                                    coverLayout: resultCoverLayout,
+                                    resizeWidth: min(1024, max(128, (coverWidth / 64).rounded(.up) * 64)),
+                                    isMarqueePaused: isShowingFilters || isShowingDisplaySettings
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .onAppear {
+                                guard video.id == snapshot.results.last?.id else { return }
+                                viewModel.loadMoreIfNeeded(currentItemID: video.id)
+                            }
+                        }
+                    }
+                    searchFooter(snapshot: snapshot)
+                }
+            }
+            .padding(16)
+        }
+        .background(Color(.systemGroupedBackground))
+        .refreshable {
+            await viewModel.refresh()
+        }
+    }
+
+    private var resultsHeader: some View {
+        HStack {
+            Text("结果")
+            Spacer()
+            Button {
+                keyword = ""
+                viewModel.showHistory()
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回搜索历史")
+            .foregroundStyle(.secondary)
+        }
+        .textCase(nil)
+    }
+
+    private var resultsDisplayMenu: some View {
+        Menu {
+            Picker("显示方式", selection: $resultsLayout) {
+                Text("列表").tag("list")
+                Text("网格").tag("grid")
+            }
+            Button {
+                isShowingDisplaySettings = true
+            } label: {
+                Label(isGridLayout ? "调整列数" : "调整封面大小", systemImage: "slider.horizontal.3")
+            }
+        } label: {
+            Image(systemName: isGridLayout ? "square.grid.2x2" : "list.bullet")
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(Text("搜索结果显示设置"))
+    }
+
+    private func displaySettings(containerWidth: CGFloat) -> some View {
+        let widthRange = listCoverWidthRange(containerWidth: containerWidth)
+        return CompatibleNavigationStack {
+            Form {
+                Section {
+                    Picker("显示方式", selection: $resultsLayout) {
+                        Text("列表").tag("list")
+                        Text("网格").tag("grid")
+                    }
+                    .pickerStyle(.segmented)
+                }
+                if isGridLayout {
+                    Section {
+                        Stepper(
+                            value: gridColumnsBinding(containerWidth: containerWidth),
+                            in: 1...maximumGridColumns(containerWidth: containerWidth)
+                        ) {
+                            HStack {
+                                Text("网格列数")
+                                Spacer()
+                                Text("\(effectiveGridColumns(containerWidth: containerWidth))")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } footer: {
+                        Text("列数按当前窗口宽度适配，窄屏会自动减少列数。")
+                    }
+                } else {
+                    Section {
+                        HStack {
+                            Text("封面大小")
+                            Spacer()
+                            Text(verbatim: "\(Int(listCoverWidth(containerWidth: containerWidth).rounded())) pt")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        if widthRange.lowerBound < widthRange.upperBound {
+                            Slider(
+                                value: listCoverWidthBinding(containerWidth: containerWidth),
+                                in: widthRange,
+                                step: 1
+                            ) {
+                                Text("封面大小")
+                            }
+                        }
+                    } footer: {
+                        Text("封面和行高同步调整，图片保持原比例；上限随窗口宽度变化。")
+                    }
+                }
+                Section {
+                    Button("恢复默认") {
+                        resultsLayout = "list"
+                        storedGridColumns = 3
+                        storedListCoverWidth = 96
+                    }
+                } footer: {
+                    Text("仅保存搜索结果页的显示偏好，不影响其他页面。")
+                }
+            }
+            .navigationTitle("搜索结果显示")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { isShowingDisplaySettings = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var isGridLayout: Bool { resultsLayout == "grid" }
+
+    private var resultCoverLayout: VideoCoverLayout {
+        viewModel.filters.isHanimeOnly ? .hanimePortrait : .landscape
+    }
+
+    private func maximumGridColumns(containerWidth: CGFloat) -> Int {
+        let available = max(1, containerWidth - 32)
+        // Reserve enough width for a usable cover, metadata and card padding.
+        return min(9, max(1, Int((available + 12) / (88 + 12))))
+    }
+
+    private func effectiveGridColumns(containerWidth: CGFloat) -> Int {
+        min(maximumGridColumns(containerWidth: containerWidth), max(1, storedGridColumns))
+    }
+
+    private func gridColumnsBinding(containerWidth: CGFloat) -> Binding<Int> {
+        Binding(
+            get: { effectiveGridColumns(containerWidth: containerWidth) },
+            set: { storedGridColumns = min(maximumGridColumns(containerWidth: containerWidth), max(1, $0)) }
+        )
+    }
+
+    private func gridCoverWidth(containerWidth: CGFloat, columns: Int) -> CGFloat {
+        let available = max(1, containerWidth - 32 - CGFloat(columns - 1) * 12)
+        return max(1, available / CGFloat(columns) - 16)
+    }
+
+    private func listCoverWidthRange(containerWidth: CGFloat) -> ClosedRange<Double> {
+        // Leave text and navigation affordances room even in a narrow split view.
+        let maximum = max(1, min(320, (containerWidth - 64) * 0.55))
+        return Double(min(64, maximum))...Double(maximum)
+    }
+
+    private func listCoverWidth(containerWidth: CGFloat) -> CGFloat {
+        let range = listCoverWidthRange(containerWidth: containerWidth)
+        let stored = storedListCoverWidth.isFinite ? storedListCoverWidth : 96
+        return CGFloat(min(range.upperBound, max(range.lowerBound, stored)))
+    }
+
+    private func listCoverWidthBinding(containerWidth: CGFloat) -> Binding<Double> {
+        Binding(
+            get: { Double(listCoverWidth(containerWidth: containerWidth)) },
+            set: {
+                let range = listCoverWidthRange(containerWidth: containerWidth)
+                storedListCoverWidth = min(range.upperBound, max(range.lowerBound, $0))
+            }
+        )
     }
 
     @ViewBuilder

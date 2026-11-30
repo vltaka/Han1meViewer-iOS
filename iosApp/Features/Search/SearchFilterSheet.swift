@@ -155,7 +155,7 @@ struct SearchFilterSheet: View {
                     Text("品牌加载失败。")
                         .foregroundStyle(.secondary)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
+                    SearchFilterChipFlow(spacing: 6, lineSpacing: 6) {
                         ForEach(catalog.brands) { option in
                             SearchTagChip(
                                 title: option.displayName,
@@ -230,7 +230,7 @@ struct SearchFilterSheet: View {
                 }
 
                 if let section = selectedTagSection {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                    SearchFilterChipFlow(spacing: 6, lineSpacing: 6) {
                         ForEach(section.options) { option in
                             SearchTagChip(
                                 title: option.displayName,
@@ -273,25 +273,81 @@ struct SearchTagChip: View {
     let title: String
     let isSelected: Bool
     let onTap: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: onTap) {
             Text(title)
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 34)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .frame(minHeight: 30)
+                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                 .background(
                     isSelected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.10),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    in: Capsule(style: .continuous)
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 1)
+                    Capsule(style: .continuous)
+                        .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : .clear, lineWidth: 1)
                 }
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: isSelected)
+    }
+}
+
+/// Measure each chip at its text width, wrapping only when a row is full.
+/// A label wider than the sheet is remeasured at the available width instead
+/// of overflowing; the same proposal is used for measurement and placement.
+private struct SearchFilterChipFlow: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(width: bounds.width, subviews: subviews)
+        for (subview, frame) in zip(subviews, result.frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    private func arrange(width: CGFloat?, subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
+        let limit = width.flatMap { $0.isFinite ? max(1, $0) : nil } ?? .infinity
+        var frames: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let ideal = subview.sizeThatFits(.unspecified)
+            let chipWidth = min(limit, max(1, ideal.width))
+            let measured = subview.sizeThatFits(ProposedViewSize(width: chipWidth, height: nil))
+            let size = CGSize(width: chipWidth, height: measured.height)
+            if x > 0 && x + size.width > limit {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            usedWidth = max(usedWidth, x + size.width)
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+
+        return (CGSize(width: limit.isFinite ? limit : usedWidth, height: y + rowHeight), frames)
     }
 }

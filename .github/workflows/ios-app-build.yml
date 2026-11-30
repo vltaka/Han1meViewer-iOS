@@ -5,6 +5,7 @@ on:
     branches:
       - feature/ios-kmp-mvp
       - feat/cover-layout-controls-ready
+      - feat/display-settings-20261201
       - main
       - fix/metal-toolchain-ci-20261127
   pull_request:
@@ -148,6 +149,14 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: Verify display preference and filter contracts
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -m unittest discover -s tests/home-section-filters -v
+          python3 -m unittest discover -s tests/following-layout -v
+          python3 -m unittest discover -s tests/display-settings -v
 
       - name: Verify cover grid layout boundaries
         run: |

@@ -1,0 +1,228 @@
+"""Regression contracts for independent display settings and persistent controls.
+
+Run with stdlib Python on iOS or CI. These source/resource checks do not run
+SwiftUI; production sizing code is exercised by tests/cover-sizing on macOS.
+"""
+import json
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def source(path):
+    return (ROOT / "iosApp" / path).read_text()
+
+
+def body(text, declaration):
+    start = text.index("{", text.index(declaration)) + 1
+    depth = 1
+    tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[{}]', re.S)
+    for token in tokens.finditer(text, start):
+        if token.group() == "{":
+            depth += 1
+        elif token.group() == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:token.start()]
+    raise AssertionError(f"Unclosed declaration: {declaration}")
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise AssertionError(f"Duplicate resource key: {key}")
+        result[key] = value
+    return result
+
+
+class DisplaySettingsContracts(unittest.TestCase):
+    def test_fixed_pages_use_separate_persistent_preferences(self):
+        pages = {
+            "Features/History/OnlineWatchHistoryView.swift": "mine.online-history",
+            "Features/History/WatchHistoryView.swift": "mine.local-history",
+            "Features/Downloads/DownloadsView.swift": "mine.downloads",
+            "Features/Playlists/UserPlaylistView.swift": "mine.playlist-directory",
+        }
+        all_keys = []
+        for path, prefix in pages.items():
+            text = source(path)
+            with self.subTest(page=path):
+                for suffix in ("layout", "columns", "list-cover-width"):
+                    key = f"{prefix}.{suffix}"
+                    self.assertIn(f'@AppStorage("{key}")', text)
+                    all_keys.append(key)
+                self.assertIn('.tag("list")', text)
+                self.assertIn('.tag("grid")', text)
+                if "History" in path:
+                    self.assertIn(".refreshable", text)
+        self.assertEqual(len(all_keys), len(set(all_keys)))
+
+    def test_watch_later_and_favorites_do_not_depend_on_translated_titles(self):
+        mine = source("Features/Account/MineView.swift")
+        lists = source("Features/Playlists/UserVideoListView.swift")
+        self.assertIn('persistenceKey: "watch-later"', mine)
+        self.assertIn('persistenceKey: "favorites"', mine)
+        self.assertIn('"mine.video-list.\\(persistenceKey)"', lists)
+        self.assertNotIn('"mine.video-list.\\(title)"', lists)
+
+    def test_playlist_directory_and_contents_have_separate_stable_keys(self):
+        directory = source("Features/Playlists/UserPlaylistView.swift")
+        contents = source("Features/Playlists/UserVideoListView.swift")
+        self.assertIn('"mine.playlist-directory.layout"', directory)
+        self.assertIn('persistenceKey: playlist.listCode', directory)
+        self.assertIn('"mine.playlist-contents.\\(persistenceKey ?? title)"', contents)
+        self.assertIn('.tag("list")', contents)
+        self.assertIn('.tag("grid")', contents)
+
+    def test_following_and_search_keep_their_own_size_preferences(self):
+        following = source("Features/Following/FollowingView.swift")
+        search = source("Features/Search/SearchView.swift")
+        self.assertIn('"following_updates_list_cover_width"', following)
+        for key in ("search_results_layout", "search_results_grid_columns", "search_results_list_cover_width"):
+            self.assertIn(f'@AppStorage("{key}")', search)
+            self.assertNotIn(f'"{key}"', following)
+        row = source("Features/Search/SearchResultRow.swift")
+        self.assertIn("coverWidth", row)
+        self.assertIn("coverHeight", row)
+
+    def test_online_sort_control_survives_every_loading_state(self):
+        text = source("Features/History/OnlineWatchHistoryView.swift")
+        content = body(text, "private func content(")
+        states = body(text, "private func historyContent(")
+        self.assertIn('Picker("排序", selection: sortBinding)', content)
+        self.assertIn("SortMode.allCases", content)
+        self.assertIn("historyContent(containerWidth:", content)
+        self.assertNotIn("switch viewModel.state", content)
+        self.assertIn("switch viewModel.state", states)
+        self.assertNotIn('Picker("排序"', states)
+        model = source("Features/History/OnlineWatchHistoryViewModel.swift")
+        self.assertIn("generation == currentGeneration", model)
+
+    def test_online_context_delete_resolves_current_identity(self):
+        text = source("Features/History/OnlineWatchHistoryView.swift")
+        deletion = body(text, "private func delete(")
+        self.assertIn("viewModel.state", deletion)
+        self.assertIn(".firstIndex(where:", deletion)
+        self.assertIn("video.id", deletion)
+        self.assertNotIn("from snapshot:", text)
+        self.assertIn(".deleteDisabled(isLoadingMore)", body(text, "private func list("))
+        self.assertIn(".disabled(isLoadingMore)", body(text, "private func grid("))
+        lists = source("Features/Playlists/UserVideoListView.swift")
+        self.assertIn(".deleteDisabled(viewModel.state.isLoading)", body(lists, "private func videoRows("))
+        self.assertIn(".disabled(viewModel.state.isLoading)", body(lists, "private func grid("))
+
+    def test_paged_grids_remain_lazy_and_have_last_item_guards(self):
+        for path, declaration in (
+            ("Features/Search/SearchView.swift", "private func resultGrid("),
+            ("Features/History/OnlineWatchHistoryView.swift", "private func grid("),
+            ("Features/Playlists/UserVideoListView.swift", "private func grid("),
+        ):
+            with self.subTest(page=path):
+                grid = body(source(path), declaration)
+                self.assertIn("ScrollView", grid)
+                self.assertIn("LazyVStack", grid)
+                self.assertIn("LazyVGrid", grid)
+                self.assertIn("last?.id", grid)
+                self.assertIn("loadMoreIfNeeded(currentItemID:", grid)
+
+    def test_tag_grid_reads_independent_columns_and_ratio(self):
+        text = source("Features/Search/ArtistVideosView.swift")
+        self.assertIn("@AppStorage(VideoCoverSizing.tagResultsAspectRatioKey)", text)
+        self.assertIn("@AppStorage(VideoCoverSizing.tagResultsGridColumnCountKey)", text)
+        self.assertIn("if isTagPage { return .tagResults }", text)
+        self.assertIn("storedRatio = storedTagCoverRatio", text)
+        self.assertIn("columnCount: isTagPage ? storedTagColumnCount : storedColumnCount", text)
+        settings = source("Features/Settings/VideoCoverSettingsView.swift")
+        self.assertIn("case .tagResults:", settings)
+        self.assertIn("storedTagResultsColumnCount = count", settings)
+        self.assertIn("scope.aspectRatioKey", settings)
+
+    def test_home_reselection_uses_root_only_action(self):
+        app = source("App/Han1meViewerApp.swift")
+        home = source("Features/Home/HomeView.swift")
+        helper = source("App/Navigation/PopToRootOnSignal.swift")
+        self.assertIn("homeTabIsReselection = selectedTab == .home", app)
+        self.assertEqual(app.count("isTabReselection: homeTabIsReselection"), 2)
+        self.assertIn("if isTabReselection", home)
+        self.assertIn("onRootSelection:", home)
+        self.assertNotIn("coverSettingsButton", home)
+        self.assertEqual(home.count(".sheet(isPresented: $showingCoverSettings)"), 1)
+        action = body(helper, "func popNavigationToRoot(")
+        self.assertIn("nav.viewControllers.count > 1", action)
+        self.assertIn("nav.popToRootViewController(animated: true)", action)
+        self.assertIn("else if nav.transitionCoordinator == nil", action)
+        self.assertIn("nav.presentedViewController == nil", action)
+        self.assertLess(action.index("popToRootViewController"), action.index("onRootSelection?()"))
+
+    def test_shared_cover_frame_is_controlled_by_selected_ratio(self):
+        cover = source("Core/UI/VideoCardStyle.swift")
+        self.assertIn("GeometryReader { geometry in", cover)
+        self.assertIn(".frame(width: geometry.size.width, height: geometry.size.height)", cover)
+        self.assertIn(".aspectRatio(customAspectRatio ?? layout.aspectRatio, contentMode: .fit)", cover)
+        sizing = source("Core/UI/VideoCoverSizing.swift")
+        self.assertIn("aspectRatioRange: ClosedRange<Double> = 0.25...4.0", sizing)
+
+    def test_capsules_keep_draft_selection_and_reduce_motion_support(self):
+        bar = source("Features/Search/HomeSectionFilterBar.swift")
+        filters = source("Features/Search/SearchFilterSheet.swift")
+        self.assertIn("TagChipFlowLayout(", bar)
+        self.assertIn("draft.tags.insert(option)", bar)
+        self.assertIn("draft.tags.remove(option)", bar)
+        self.assertIn("onApply(draft)", bar)
+        self.assertIn("configuration.isPressed", bar)
+        self.assertIn("accessibilityReduceMotion", bar)
+        chip = body(filters, "struct SearchTagChip:")
+        self.assertIn("Capsule", chip)
+        self.assertIn("accessibilityReduceMotion", chip)
+
+    def test_related_sidebar_keeps_layout_and_exposes_only_matching_control(self):
+        text = source("Features/VideoDetail/RelatedVideoComponents.swift")
+        sidebar = body(text, "struct TabletRelatedSidebar:")
+        settings = body(text, "private struct RelatedVideoSettingsSheet:")
+        self.assertIn("RelatedVideoSettingsButton(", sidebar)
+        self.assertIn("if coverLayout == .hanimePortrait", sidebar)
+        self.assertIn("LazyVGrid", sidebar)
+        self.assertIn("thumbnailWidth: effectiveLandscapeThumbnailWidth", sidebar)
+        self.assertIn("if coverLayout == .landscape", settings)
+        self.assertNotIn("Picker(", settings)
+        for key in ("video_detail_related_landscape_thumbnail_width", "video_detail_related_portrait_grid_column_count"):
+            self.assertIn(f'"{key}"', text)
+        self.assertIn("ScrollView {\n            LazyVStack", sidebar)
+        # Preserve the unmeasured sentinel in both the grid and its settings.
+        # Turning zero into one here incorrectly clamps the default to one column.
+        width = body(sidebar, "private var portraitGridWidth:")
+        self.assertIn("containerWidth > 0 else { return 0 }", width)
+        self.assertIn("containerWidth: portraitGridWidth", sidebar)
+        self.assertIn("? portraitGridWidth : containerWidth", sidebar)
+        self.assertNotIn("containerWidth: max(1, containerWidth - 24)", sidebar)
+
+    def test_non_sidebar_related_grid_keeps_existing_layout(self):
+        grid = body(source("Features/VideoDetail/RelatedVideoComponents.swift"), "struct RelatedVideoGrid:")
+        self.assertIn("LazyVGrid", grid)
+        self.assertIn("coverLayout == .hanimePortrait ? 3 : 2", grid)
+        self.assertNotIn("TabletRelatedVideoRow(", grid)
+
+    def test_section_titles_can_wrap_without_custom_back_buttons(self):
+        grid = source("Features/Search/ArtistVideosView.swift")
+        home = source("Features/Home/HomeView.swift")
+        toolbar = body(grid, ".toolbar {")
+        self.assertIn(".lineLimit(2)", toolbar)
+        self.assertIn(".layoutPriority(1)", toolbar)
+        self.assertNotIn(".navigationBarBackButtonHidden", grid)
+        self.assertRegex(home, r'Text\(section.title\)[\s\S]{0,250}\.lineLimit\(2\)')
+
+    def test_resources_are_valid_and_online_sort_key_is_translated(self):
+        resources = {}
+        for name in ("Localizable.xcstrings", "VideoCover.xcstrings"):
+            resources[name] = json.loads((ROOT / "iosApp" / name).read_text(), object_pairs_hook=unique_pairs)
+        popular = resources["Localizable.xcstrings"]["strings"]["online_history.sort.popular"]["localizations"]
+        for language in ("zh-Hans", "zh-Hant", "en"):
+            self.assertTrue(popular[language]["stringUnit"]["value"])
+        self.assertIn("标签结果封面", resources["VideoCover.xcstrings"]["strings"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

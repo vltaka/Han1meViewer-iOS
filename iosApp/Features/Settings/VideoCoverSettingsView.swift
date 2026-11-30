@@ -13,6 +13,7 @@ struct VideoCoverSettingsView: View {
     @AppStorage private var storedRatio: Double
     @AppStorage(VideoCoverSizing.gridColumnCountKey) private var storedColumnCount = VideoCoverSizing.defaultGridColumnCount
     @AppStorage private var storedColumns: Int
+    @AppStorage private var storedTagResultsColumnCount: Int
 
     init(
         scope: VideoCoverScope,
@@ -32,6 +33,10 @@ struct VideoCoverSettingsView: View {
         _storedColumns = AppStorage(
             wrappedValue: VideoCoverSizing.defaultArtistGridColumnCount,
             VideoCoverSizing.artistGridColumnCountKey
+        )
+        _storedTagResultsColumnCount = AppStorage(
+            wrappedValue: VideoCoverSizing.defaultGridColumnCount,
+            VideoCoverSizing.tagResultsGridColumnCountKey
         )
     }
 
@@ -100,6 +105,8 @@ struct VideoCoverSettingsView: View {
                         storedColumnCount = VideoCoverSizing.defaultGridColumnCount
                     case .artist:
                         storedColumns = VideoCoverSizing.automaticGridColumnCount
+                    case .tagResults:
+                        storedTagResultsColumnCount = VideoCoverSizing.defaultGridColumnCount
                     }
                     storedRatio = VideoCoverSizing.automatic
                 }
@@ -177,10 +184,10 @@ struct VideoCoverSettingsView: View {
             Slider(value: ratioBinding, in: VideoCoverSizing.aspectRatioRange, step: 0.01) {
                 Text("长宽比例", tableName: "VideoCover")
             } minimumValueLabel: {
-                Text(verbatim: "1:2")
+                Text(verbatim: "1:4")
                     .font(.caption)
             } maximumValueLabel: {
-                Text(verbatim: "3:1")
+                Text(verbatim: "4:1")
                     .font(.caption)
             }
             .accessibilityValue(ratioDescription)
@@ -204,6 +211,7 @@ struct VideoCoverSettingsView: View {
         case .home: Text("首页封面", tableName: "VideoCover")
         case .homeSection: Text("更多页封面", tableName: "VideoCover")
         case .artist: Text("作者视频封面", tableName: "VideoCover")
+        case .tagResults: Text("标签结果封面", tableName: "VideoCover")
         }
     }
 
@@ -216,13 +224,26 @@ struct VideoCoverSettingsView: View {
     }
 
     private var boundedColumnCount: Int {
-        VideoCoverSizing.boundedGridColumnCount(storedColumnCount)
+        switch scope {
+        case .tagResults:
+            VideoCoverSizing.boundedGridColumnCount(storedTagResultsColumnCount)
+        default:
+            VideoCoverSizing.boundedGridColumnCount(storedColumnCount)
+        }
     }
 
     private var columnCountBinding: Binding<Double> {
         Binding(
             get: { Double(boundedColumnCount) },
-            set: { storedColumnCount = VideoCoverSizing.boundedGridColumnCount(Int($0.rounded())) }
+            set: {
+                let count = VideoCoverSizing.boundedGridColumnCount(Int($0.rounded()))
+                switch scope {
+                case .tagResults:
+                    storedTagResultsColumnCount = count
+                default:
+                    storedColumnCount = count
+                }
+            }
         )
     }
 

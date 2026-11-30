@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "标签结果封面": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Tag Result Covers" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "标签结果封面" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "標籤結果封面" } }
+      }
+    },
     "封面大小": {
       "localizations": {
         "en": {

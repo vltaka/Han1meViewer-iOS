@@ -27,27 +27,47 @@ struct HomeView: View {
     @State private var scrollOffset: CGFloat = 0
     @State private var showingCoverSettings = false
 
-    init(environment: SharedAppEnvironment) {
+    private let tabSelectionSignal: UUID
+    private let isTabReselection: Bool
+
+    init(environment: SharedAppEnvironment, tabSelectionSignal: UUID, isTabReselection: Bool) {
         self.videoFeature = environment.videoFeature()
         self.commentFeature = environment.commentFeature()
+        self.tabSelectionSignal = tabSelectionSignal
+        self.isTabReselection = isTabReselection
         _viewModel = StateObject(wrappedValue: HomeViewModel(homeFeature: environment.homeFeature()))
     }
 
     var body: some View {
         CompatibleNavigationStack {
-            content
-                // System nav bar is hidden so it carries no "首页" title that
-                // could cross-fade on top of the full-bleed video player while
-                // popping back from VideoDetailView. The large title is drawn
-                // inside the content instead (option 3 in the known-issue doc).
-                .toolbar(.hidden, for: .navigationBar)
-                .logScreen("Home")
-                .task {
-                    viewModel.loadIfNeeded()
-                }
-                .refreshable {
-                    await viewModel.refresh()
-                }
+            GeometryReader { container in
+                content
+                    .background(PopToRootOnSignal(signal: tabSelectionSignal, onRootSelection: {
+                        if isTabReselection {
+                            showingCoverSettings = true
+                        }
+                    }))
+                    .sheet(isPresented: $showingCoverSettings) {
+                        CompatibleNavigationStack {
+                            VideoCoverSettingsView(
+                                scope: .home,
+                                containerWidth: container.size.width,
+                                originalCoverWidth: VideoCoverSizing.defaultHomeWidth,
+                                originalAspectRatio: VideoCoverLayout.landscape.aspectRatio
+                            )
+                        }
+                        .presentationDetents([.medium, .large])
+                    }
+            }
+            // Keep the self-drawn title and the existing player return transition.
+            .toolbar(.hidden, for: .navigationBar)
+            .logScreen("Home")
+            .task {
+                viewModel.loadIfNeeded()
+            }
+            .refreshable {
+                await viewModel.refresh()
+            }
         }
     }
 
@@ -147,36 +167,14 @@ struct HomeView: View {
                 }
                 .overlay(alignment: .top) { inlineHomeTitle }
                 .background(Color(.systemGroupedBackground))
-                .sheet(isPresented: $showingCoverSettings) {
-                    CompatibleNavigationStack {
-                        VideoCoverSettingsView(
-                            scope: .home,
-                            containerWidth: container.size.width,
-                            originalCoverWidth: VideoCoverSizing.defaultHomeWidth,
-                            originalAspectRatio: VideoCoverLayout.landscape.aspectRatio
-                        )
-                    }
-                    .presentationDetents([.medium, .large])
-                }
             }
         }
-    }
-
-    private var coverSettingsButton: some View {
-        Button { showingCoverSettings = true } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.body)
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("调整封面", tableName: "VideoCover"))
     }
 
     private var largeHomeTitle: some View {
         Text("首页")
             .font(.largeTitle.bold())
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .trailing) { coverSettingsButton }
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .opacity(1 - inlineTitleProgress)
@@ -190,9 +188,6 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .background(.bar)
-            .overlay(alignment: .trailing) {
-                coverSettingsButton.padding(.horizontal, 16)
-            }
             .opacity(inlineTitleProgress)
             .allowsHitTesting(inlineTitleProgress >= 0.5)
             .accessibilityHidden(inlineTitleProgress < 0.5)
@@ -352,9 +347,11 @@ private struct HomeCategorySection: View {
             HStack(alignment: .center) {
                 Text(section.title)
                     .font(.headline.weight(.bold))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 if let searchFeature {
                     NavigationLink {
