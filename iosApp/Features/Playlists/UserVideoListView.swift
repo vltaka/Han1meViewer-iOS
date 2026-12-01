@@ -134,7 +134,11 @@ struct UserVideoListView: View {
     }
 
     private func videoRows(snapshot: UserVideoListScreenSnapshot, containerWidth: CGFloat) -> some View {
-        ForEach(snapshot.videos) { video in
+        let deleteAction: ((IndexSet) -> Void)? = viewModel.canRemoveItems ? { offsets in
+            viewModel.delete(at: offsets)
+        } : nil
+
+        return ForEach(snapshot.videos) { video in
             NavigationLink {
                 destination(video.videoCode)
             } label: {
@@ -143,7 +147,7 @@ struct UserVideoListView: View {
             .onAppear { viewModel.loadMoreIfNeeded(currentItemID: video.id) }
             .deleteDisabled(viewModel.state.isLoading)
         }
-        .onDelete(perform: viewModel.canRemoveItems ? viewModel.delete : nil)
+        .onDelete(perform: deleteAction)
     }
 
     private func grid(snapshot: UserVideoListScreenSnapshot, containerWidth: CGFloat) -> some View {
