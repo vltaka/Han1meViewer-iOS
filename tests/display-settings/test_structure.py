@@ -167,6 +167,7 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("minimumWidth: minimumThumbnailWidth", preferred)
         self.assertIn("storedWidth: preferredLandscapeThumbnailWidth(storedWidth)", effective)
         self.assertIn("horizontalInsets: 32", effective)
+        # Cover, text, and the trailing Spacer introduce two HStack gaps.
         self.assertIn("spacing: VideoCoverSizing.listRowSpacing * 2", effective)
         self.assertIn("minimumTextWidth: listMinimumTextWidth", sheet)
         self.assertIn("minimumTextWidth: listMinimumTextWidth", sidebar)
@@ -317,6 +318,7 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("heightLimitedListCoverWidth(rowWidth, aspectRatio: coverLayout.aspectRatio)", text)
         self.assertIn("coverLayout: VideoCoverLayout = .landscape", text)
         self.assertIn("ScrollView {\n            LazyVStack", sidebar)
+        # Preserve the unmeasured sentinel and use the same content width as the rendered grid.
         width = body(sidebar, "private var gridContentWidth:")
         self.assertIn("containerWidth > 0 else { return 0 }", width)
         self.assertIn("containerWidth: gridContentWidth", sidebar)

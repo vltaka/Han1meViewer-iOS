@@ -20,7 +20,7 @@ expect(VideoCoverScope.tagResults.widthKey == nil, "Tag results must not reuse a
 expect(VideoCoverScope.home.aspectRatioKey == VideoCoverSizing.homeAspectRatioKey, "Home ratio must have its own key")
 expect(VideoCoverScope.homeSection.aspectRatioKey == VideoCoverSizing.gridAspectRatioKey, "Show More ratio must have its own key")
 expect(VideoCoverScope.artist.aspectRatioKey == VideoCoverSizing.artistAspectRatioKey, "Artist ratio must have its own key")
-expect(VideoCoverScope.tagResults.aspectRatioKey == VideoCoverSizing.tagResultsAspectRatioKey, "Tag Results ratio must have its own key")
+expect(VideoCoverScope.tagResults.aspectRatioKey == VideoCoverSizing.tagResultsAspectRatioKey, "Tag results ratio must have its own key")
 let scopedPreferenceKeys = [
     VideoCoverScope.home.widthKey!, VideoCoverScope.home.aspectRatioKey,
     VideoCoverScope.homeSection.widthKey!, VideoCoverScope.homeSection.columnCountKey!, VideoCoverScope.homeSection.aspectRatioKey,
@@ -66,7 +66,12 @@ let decreasedCoverWidth = VideoCoverSizing.adjustedCoverWidth(
 )
 expect(close(decreasedCoverWidth, 174.8), "Decreasing cover size must subtract five percent of the original width")
 expect(
-    close(VideoCoverSizing.adjustedCoverWidth(currentWidth: 976, percentageDelta: 5, originalWidth: 184, containerWidth: 1024), 976),
+    close(VideoCoverSizing.adjustedCoverWidth(
+        currentWidth: 976,
+        percentageDelta: VideoCoverSizing.coverSizeStepPercentage,
+        originalWidth: 184,
+        containerWidth: 1024
+    ), 976),
     "Cover size steps must stay within the available width"
 )
 expect(close(VideoCoverSizing.coverWidth(storedWidth: 0, originalWidth: 80, containerWidth: 320), 80), "Original narrow portrait covers must not be enlarged on reset")
@@ -88,13 +93,27 @@ for window in windows {
         expect(width <= VideoCoverSizing.maximumCoverWidth(containerWidth: window), "Cover must stay inside the viewport")
         for spacing in [CGFloat(10), CGFloat(12)] {
             for requestedCount in VideoCoverSizing.gridColumnCountRange {
-                let count = VideoCoverSizing.effectiveGridColumnCount(storedCount: requestedCount, containerWidth: window, spacing: spacing)
-                let columns = VideoCoverSizing.gridColumns(columnCount: requestedCount, containerWidth: window, spacing: spacing)
+                let count = VideoCoverSizing.effectiveGridColumnCount(
+                    storedCount: requestedCount,
+                    containerWidth: window,
+                    spacing: spacing
+                )
+                let columns = VideoCoverSizing.gridColumns(
+                    columnCount: requestedCount,
+                    containerWidth: window,
+                    spacing: spacing
+                )
                 expect(columns.count == count, "Grid layout must honor the effective column count")
                 expect(count >= 1 && count <= requestedCount, "Grid must clamp to at least one fitting column")
-                let coverWidth = VideoCoverSizing.gridCoverWidth(columnCount: requestedCount, containerWidth: window, spacing: spacing)
+
+                let coverWidth = VideoCoverSizing.gridCoverWidth(
+                    columnCount: requestedCount,
+                    containerWidth: window,
+                    spacing: spacing
+                )
                 expect(coverWidth.isFinite && coverWidth > 0, "Flexible cover width must remain finite and positive")
-                let totalWidth = (coverWidth + VideoCoverSizing.cardHorizontalPadding) * CGFloat(count) + CGFloat(count - 1) * spacing
+                let totalWidth = (coverWidth + VideoCoverSizing.cardHorizontalPadding) * CGFloat(count)
+                    + CGFloat(count - 1) * spacing
                 let availableWidth = max(1, window - VideoCoverSizing.pageHorizontalPadding)
                 expect(close(totalWidth, availableWidth), "Flexible grid columns must use the full available width")
             }
@@ -107,17 +126,36 @@ for window in windows {
     }
 }
 
-expect(VideoCoverSizing.imageResizeWidth(coverWidth: 0, ratio: 4, originalRatio: landscape) == 128, "Zero cover width must respect the minimum resize bucket")
-expect(VideoCoverSizing.imageResizeWidth(coverWidth: 1, ratio: 1e-300, originalRatio: landscape) == 1024, "Extremely narrow ratios must respect the maximum resize bucket")
-expect(VideoCoverSizing.imageResizeWidth(coverWidth: .greatestFiniteMagnitude, ratio: 0.25, originalRatio: landscape) == 1024, "Extreme finite cover sizes must respect the maximum resize bucket")
-expect(VideoCoverSizing.imageResizeWidth(coverWidth: .infinity, ratio: 2, originalRatio: landscape) == 1024, "Infinite cover sizes must respect the maximum resize bucket")
-expect(VideoCoverSizing.imageResizeWidth(coverWidth: 1, ratio: 1e300, originalRatio: landscape) == 128, "Extremely wide ratios must respect the minimum resize bucket")
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: 0, ratio: 4, originalRatio: landscape) == 128,
+    "Zero cover width must respect the minimum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: 1, ratio: 1e-300, originalRatio: landscape) == 1024,
+    "Extremely narrow ratios must respect the maximum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: .greatestFiniteMagnitude, ratio: 0.25, originalRatio: landscape) == 1024,
+    "Extreme finite cover sizes must respect the maximum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: .infinity, ratio: 2, originalRatio: landscape) == 1024,
+    "Infinite cover sizes must respect the maximum resize bucket"
+)
+expect(
+    VideoCoverSizing.imageResizeWidth(coverWidth: 1, ratio: 1e300, originalRatio: landscape) == 128,
+    "Extremely wide ratios must respect the minimum resize bucket"
+)
 
 expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 9, containerWidth: 390, spacing: 10) == 3, "Narrow phone layouts must cap columns to a usable count")
 expect(VideoCoverSizing.effectiveGridColumnCount(storedCount: 9, containerWidth: 1600, spacing: 12) == 9, "Wide layouts must allow all nine selected columns")
 expect(VideoCoverSizing.gridColumns(columnCount: 3, containerWidth: 1225, spacing: 12).count == 3, "Tablet grid must honor three selected columns")
 expect(VideoCoverSizing.gridColumns(columnCount: 4, containerWidth: 1225, spacing: 12).count == 4, "Tablet grid must honor four selected columns")
-expect(VideoCoverSizing.gridCoverWidth(columnCount: 4, containerWidth: 1225, spacing: 12) < VideoCoverSizing.gridCoverWidth(columnCount: 3, containerWidth: 1225, spacing: 12), "More columns must reduce each cover width while filling the same row")
+expect(
+    VideoCoverSizing.gridCoverWidth(columnCount: 4, containerWidth: 1225, spacing: 12)
+        < VideoCoverSizing.gridCoverWidth(columnCount: 3, containerWidth: 1225, spacing: 12),
+    "More columns must reduce each cover width while filling the same row"
+)
 // List preferences stay independent from the row's current rendering budget.
 expect(VideoCoverSizing.listCoverWidthRange == 64...640, "List settings must allow the expanded preference range")
 expect(VideoCoverSizing.normalizedPreferredListCoverWidth(1) == 64, "Preferences must retain their minimum")
@@ -157,7 +195,13 @@ expect(listPreference == 476, "Rendering must not rewrite the selected preferenc
 for window in [CGFloat(80), 200, 240, 320, 390, 744, 1024, 1600, .nan, .infinity, -1, 0] {
     for stored in [Double(-100), 0, 64, 96, 320, 480, 640, 10000, .nan, .infinity, -.infinity] {
         for textWidth in [CGFloat(144), 216, 288, 432] {
-            let width = VideoCoverSizing.effectiveListCoverWidth(storedWidth: stored, containerWidth: window, horizontalInsets: 84, trailingAccessoryWidth: 56, minimumTextWidth: textWidth)
+            let width = VideoCoverSizing.effectiveListCoverWidth(
+                storedWidth: stored,
+                containerWidth: window,
+                horizontalInsets: 84,
+                trailingAccessoryWidth: 56,
+                minimumTextWidth: textWidth
+            )
             expect(width.isFinite && width >= 1 && width <= 640, "All list boundaries must produce a finite bounded cover")
             expect(width <= CGFloat(VideoCoverSizing.normalizedPreferredListCoverWidth(stored)), "A row may only shrink the normalized preference")
             let safeWindow = window.isFinite && window > 0 ? window : 320
@@ -167,7 +211,13 @@ for window in [CGFloat(80), 200, 240, 320, 390, 744, 1024, 1600, .nan, .infinity
     }
 }
 for invalid in [CGFloat.nan, .infinity, -.infinity, -1, 0] {
-    let width = VideoCoverSizing.maximumListCoverWidth(containerWidth: 390, horizontalInsets: invalid, trailingAccessoryWidth: invalid, minimumTextWidth: invalid, spacing: invalid)
+    let width = VideoCoverSizing.maximumListCoverWidth(
+        containerWidth: 390,
+        horizontalInsets: invalid,
+        trailingAccessoryWidth: invalid,
+        minimumTextWidth: invalid,
+        spacing: invalid
+    )
     expect(close(width, 246), "Invalid chrome and spacing must sanitize to zero; text must retain its default")
     expect(close(VideoCoverSizing.effectiveListCoverWidth(storedWidth: 480, containerWidth: 390, measuredRowWidth: invalid, horizontalInsets: 84), 150), "Invalid measurements must use fallback chrome")
 }
