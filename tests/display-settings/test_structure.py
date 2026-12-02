@@ -113,8 +113,8 @@ class DisplaySettingsContracts(unittest.TestCase):
         sizing = source("Core/UI/VideoCoverSizing.swift")
         control = body(sizing, "struct ListCoverWidthControl:")
         self.assertIn("listCoverWidthRange: ClosedRange<Double> = 64...640", sizing)
-        self.assertIn('Text("当前 \\(Int(preferredWidth.rounded())) pt")', control)
-        self.assertIn('Text("最大 \\(Int(range.upperBound.rounded())) pt")', control)
+        self.assertIn('Text("当前 \\(Int(sliderWidth.rounded())) pt")', control)
+        self.assertIn('Text("最大 \\(Int(controlRange.upperBound.rounded())) pt")', control)
         self.assertIn('Text("当前显示 \\(Int(clampedWidth.rounded())) pt（受空间限制）")', control)
         self.assertIn("if isClampedForLayout", control)
 
@@ -167,7 +167,6 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("minimumWidth: minimumThumbnailWidth", preferred)
         self.assertIn("storedWidth: preferredLandscapeThumbnailWidth(storedWidth)", effective)
         self.assertIn("horizontalInsets: 32", effective)
-        # Cover, text, and the trailing Spacer introduce two HStack gaps.
         self.assertIn("spacing: VideoCoverSizing.listRowSpacing * 2", effective)
         self.assertIn("minimumTextWidth: listMinimumTextWidth", sheet)
         self.assertIn("minimumTextWidth: listMinimumTextWidth", sidebar)
@@ -185,6 +184,38 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertNotIn('Picker("排序"', states)
         model = source("Features/History/OnlineWatchHistoryViewModel.swift")
         self.assertIn("generation == currentGeneration", model)
+
+    def test_related_series_sheet_has_independent_list_and_grid_settings(self):
+        text = source("Features/VideoDetail/RelatedVideoComponents.swift")
+        series = body(text, "private struct SeriesVideosSheet:")
+        settings = body(text, "private struct SeriesVideosSettingsSheet:")
+        self.assertIn('static let layout = "video_detail_series_layout"', text)
+        self.assertIn('static let listCoverWidth = "video_detail_series_list_cover_width"', text)
+        self.assertIn('static let gridColumnCount = "video_detail_series_grid_column_count"', text)
+        self.assertIn('@AppStorage(SeriesVideoPreferenceKey.layout)', series)
+        self.assertIn('if layout == "grid"', series)
+        self.assertIn("RelatedVideoCard(", series)
+        self.assertIn("TabletRelatedVideoRow(", series)
+        self.assertIn('Picker("显示方式", selection: $layout)', settings)
+        self.assertIn("ListCoverWidthControl(", settings)
+        self.assertIn("Stepper(value: gridColumnBinding", settings)
+        self.assertIn("onSelectVideo(video.videoCode)", series)
+        self.assertIn("maximumLandscapeThumbnailWidth", text)
+
+    def test_all_constrained_list_controls_use_the_dynamic_space_ceiling(self):
+        pages = (
+            "Features/Downloads/DownloadsView.swift",
+            "Features/Following/FollowingView.swift",
+            "Features/History/OnlineWatchHistoryView.swift",
+            "Features/History/WatchHistoryView.swift",
+            "Features/Playlists/UserPlaylistView.swift",
+            "Features/Playlists/UserVideoListView.swift",
+            "Features/Search/SearchView.swift",
+        )
+        for path in pages:
+            with self.subTest(page=path):
+                self.assertIn("maximumEffectiveListCoverWidth", source(path))
+                self.assertIn("maximumWidth:", source(path))
 
     def test_online_context_delete_resolves_current_identity(self):
         text = source("Features/History/OnlineWatchHistoryView.swift")
@@ -286,7 +317,6 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("heightLimitedListCoverWidth(rowWidth, aspectRatio: coverLayout.aspectRatio)", text)
         self.assertIn("coverLayout: VideoCoverLayout = .landscape", text)
         self.assertIn("ScrollView {\n            LazyVStack", sidebar)
-        # Preserve the unmeasured sentinel and use the same content width as the rendered grid.
         width = body(sidebar, "private var gridContentWidth:")
         self.assertIn("containerWidth > 0 else { return 0 }", width)
         self.assertIn("containerWidth: gridContentWidth", sidebar)
