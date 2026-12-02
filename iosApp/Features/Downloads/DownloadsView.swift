@@ -11,6 +11,8 @@ struct DownloadsView: View {
     @AppStorage("mine.downloads.layout") private var layout = "list"
     @AppStorage("mine.downloads.columns") private var gridColumnCount = 3
     @AppStorage("mine.downloads.list-cover-width") private var listCoverWidth = 96.0
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var showingDisplaySettings = false
 
     init(environment: SharedAppEnvironment) {
@@ -28,6 +30,7 @@ struct DownloadsView: View {
                     list(containerWidth: container.size.width)
                 }
             }
+            .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showingDisplaySettings = true } label: {
@@ -56,9 +59,11 @@ struct DownloadsView: View {
     }
 
     private func list(containerWidth: CGFloat) -> some View {
-        List {
+        let coverWidth = effectiveListWidth(containerWidth, hasDownloadButton: true)
+        let finishedCoverWidth = effectiveListWidth(containerWidth, hasDownloadButton: false)
+        return List {
             ForEach(manager.items) { item in
-                row(item, coverWidth: effectiveListWidth(containerWidth), isGrid: false)
+                row(item, coverWidth: item.isFinished ? finishedCoverWidth : coverWidth, isGrid: false)
             }
         }
         .listStyle(.insetGrouped)
@@ -125,13 +130,16 @@ struct DownloadsView: View {
         min(maximumColumns(width), max(1, gridColumnCount))
     }
 
-    private func maximumListWidth(_ width: CGFloat) -> Double {
-        // Reserve the trailing pause/retry button as well as readable text.
-        Double(max(68, min(360, (width - 128) * 0.5)))
-    }
-
-    private func effectiveListWidth(_ width: CGFloat) -> CGFloat {
-        CGFloat(min(maximumListWidth(width), max(64, listCoverWidth.isFinite ? listCoverWidth : 96)))
+    private func effectiveListWidth(_ width: CGFloat, hasDownloadButton: Bool? = nil) -> CGFloat {
+        let reservesButton = hasDownloadButton ?? manager.items.contains { !$0.isFinished }
+        return VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: listCoverWidth,
+            containerWidth: width,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            trailingAccessoryWidth: reservesButton ? 44 + VideoCoverSizing.listRowSpacing : 0,
+            minimumTextWidth: listMinimumTextWidth
+        )
     }
 
     private func displaySettings(containerWidth: CGFloat) -> some View {
@@ -149,11 +157,11 @@ struct DownloadsView: View {
                             set: { gridColumnCount = $0 }
                         ), in: 1...maximumColumns(containerWidth))
                     } else {
-                        Text("封面大小：\(Int(effectiveListWidth(containerWidth))) pt")
+                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(effectiveListWidth(containerWidth).rounded())) pt")
                         Slider(value: Binding(
-                            get: { Double(effectiveListWidth(containerWidth)) },
-                            set: { listCoverWidth = $0 }
-                        ), in: 64...maximumListWidth(containerWidth), step: 4)
+                            get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
+                            set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
+                        ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
                         .accessibilityLabel("列表封面大小")
                     }
                 } footer: {
@@ -199,6 +207,7 @@ private struct DownloadRow: View {
                     details
                     if !item.isFinished { toggleButton }
                 }
+                .measureListCoverRowWidth()
                 .padding(.vertical, 4)
             }
         }

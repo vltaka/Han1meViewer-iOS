@@ -88,6 +88,82 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("coverWidth", row)
         self.assertIn("coverHeight", row)
 
+    def test_lists_measure_label_space_and_scale_the_text_reserve(self):
+        pages = (
+            "Features/History/OnlineWatchHistoryView.swift",
+            "Features/History/WatchHistoryView.swift",
+            "Features/Downloads/DownloadsView.swift",
+            "Features/Playlists/UserPlaylistView.swift",
+            "Features/Playlists/UserVideoListView.swift",
+            "Features/Following/FollowingView.swift",
+            "Features/Search/SearchView.swift",
+        )
+        for path in pages:
+            text = source(path)
+            with self.subTest(page=path):
+                self.assertIn("@ScaledMetric(relativeTo: .body)", text)
+                self.assertIn("measuredRowWidth: listRowContentWidth", text)
+                self.assertIn("minimumTextWidth: listMinimumTextWidth", text)
+                self.assertIn(".onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }", text)
+                self.assertIn("VideoCoverSizing.listCoverWidthRange", text)
+                self.assertIn("normalizedPreferredListCoverWidth", text)
+                row = source("Features/Search/SearchResultRow.swift") if "SearchView" in path else text
+                self.assertIn(".measureListCoverRowWidth()", row)
+        search_row = source("Features/Search/SearchResultRow.swift")
+        self.assertLess(search_row.index(".measureListCoverRowWidth()"), search_row.index(".videoCardSurface()"))
+
+    def test_download_budget_keeps_the_button_and_its_gap(self):
+        text = source("Features/Downloads/DownloadsView.swift")
+        width = body(text, "private func effectiveListWidth(")
+        self.assertIn("44 + VideoCoverSizing.listRowSpacing", width)
+        self.assertIn("hasDownloadButton ?? manager.items.contains", width)
+        rows = body(text, "private func list(")
+        self.assertIn("hasDownloadButton: true", rows)
+        self.assertIn("hasDownloadButton: false", rows)
+        self.assertIn("item.isFinished ? finishedCoverWidth : coverWidth", rows)
+        self.assertIn(".frame(width: 44, height: 44)", body(text, "private var toggleButton:"))
+
+    def test_width_bindings_read_preferences_instead_of_effective_widths(self):
+        for path in (
+            "Features/History/OnlineWatchHistoryView.swift",
+            "Features/Search/SearchView.swift",
+            "Features/VideoDetail/RelatedVideoComponents.swift",
+        ):
+            text = source(path)
+            declaration = "private var thumbnailWidthBinding:" if "RelatedVideo" in path else "private var listCoverWidthBinding:"
+            binding = body(text, declaration)
+            with self.subTest(page=path):
+                self.assertIn("normalizedPreferredListCoverWidth", binding)
+                self.assertNotIn("effective", binding)
+                self.assertNotIn("containerWidth", binding)
+        for path in (
+            "Features/History/WatchHistoryView.swift",
+            "Features/Downloads/DownloadsView.swift",
+            "Features/Playlists/UserPlaylistView.swift",
+            "Features/Playlists/UserVideoListView.swift",
+            "Features/Following/FollowingView.swift",
+        ):
+            text = source(path)
+            with self.subTest(page=path):
+                self.assertIn("get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) }", text)
+                self.assertIn("set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }", text)
+
+    def test_related_preference_default_and_render_budget_use_the_same_normalization(self):
+        text = source("Features/VideoDetail/RelatedVideoComponents.swift")
+        preferred = body(text, "static func preferredLandscapeThumbnailWidth(")
+        effective = body(text, "static func effectiveLandscapeThumbnailWidth(")
+        sheet = body(text, "private struct RelatedVideoSettingsSheet:")
+        sidebar = body(text, "struct TabletRelatedSidebar:")
+        self.assertIn("defaultLandscapeThumbnailWidth", preferred)
+        self.assertIn("minimumWidth: minimumThumbnailWidth", preferred)
+        self.assertIn("storedWidth: preferredLandscapeThumbnailWidth(storedWidth)", effective)
+        self.assertIn("horizontalInsets: 32", effective)
+        # Cover, text, and the trailing Spacer introduce two HStack gaps.
+        self.assertIn("spacing: VideoCoverSizing.listRowSpacing * 2", effective)
+        self.assertIn("minimumTextWidth: listMinimumTextWidth", sheet)
+        self.assertIn("minimumTextWidth: listMinimumTextWidth", sidebar)
+        self.assertIn("RelatedVideoPreferenceKey.preferredLandscapeThumbnailWidth(storedLandscapeThumbnailWidth)", sheet)
+
     def test_online_sort_control_survives_every_loading_state(self):
         text = source("Features/History/OnlineWatchHistoryView.swift")
         content = body(text, "private func content(")

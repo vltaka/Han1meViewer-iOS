@@ -10,6 +10,8 @@ struct UserVideoListView: View {
     @AppStorage private var layout: String
     @AppStorage private var gridColumnCount: Int
     @AppStorage private var listCoverWidth: Double
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var showingDisplaySettings = false
 
     init(
@@ -51,6 +53,7 @@ struct UserVideoListView: View {
     var body: some View {
         GeometryReader { container in
             content(containerWidth: container.size.width)
+                .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button { showingDisplaySettings = true } label: {
@@ -134,6 +137,7 @@ struct UserVideoListView: View {
     }
 
     private func videoRows(snapshot: UserVideoListScreenSnapshot, containerWidth: CGFloat) -> some View {
+        let coverWidth = effectiveListWidth(containerWidth)
         let deleteAction: ((IndexSet) -> Void)? = viewModel.canRemoveItems ? { offsets in
             viewModel.delete(at: offsets)
         } : nil
@@ -142,7 +146,7 @@ struct UserVideoListView: View {
             NavigationLink {
                 destination(video.videoCode)
             } label: {
-                UserVideoListRowView(video: video, coverWidth: effectiveListWidth(containerWidth))
+                UserVideoListRowView(video: video, coverWidth: coverWidth)
             }
             .onAppear { viewModel.loadMoreIfNeeded(currentItemID: video.id) }
             .deleteDisabled(viewModel.state.isLoading)
@@ -207,12 +211,14 @@ struct UserVideoListView: View {
         min(maximumColumns(width), max(1, gridColumnCount))
     }
 
-    private func maximumListWidth(_ width: CGFloat) -> Double {
-        Double(max(68, min(360, (width - 84) * 0.5)))
-    }
-
     private func effectiveListWidth(_ width: CGFloat) -> CGFloat {
-        CGFloat(min(maximumListWidth(width), max(64, listCoverWidth.isFinite ? listCoverWidth : 96)))
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: listCoverWidth,
+            containerWidth: width,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            minimumTextWidth: listMinimumTextWidth
+        )
     }
 
     private func displaySettings(containerWidth: CGFloat) -> some View {
@@ -230,11 +236,11 @@ struct UserVideoListView: View {
                             set: { gridColumnCount = $0 }
                         ), in: 1...maximumColumns(containerWidth))
                     } else {
-                        Text("封面大小：\(Int(effectiveListWidth(containerWidth))) pt")
+                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(effectiveListWidth(containerWidth).rounded())) pt")
                         Slider(value: Binding(
-                            get: { Double(effectiveListWidth(containerWidth)) },
-                            set: { listCoverWidth = $0 }
-                        ), in: 64...maximumListWidth(containerWidth), step: 4)
+                            get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
+                            set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
+                        ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
                         .accessibilityLabel("列表封面大小")
                     }
                 } footer: {
@@ -289,6 +295,7 @@ private struct UserVideoListRowView: View {
                 }
             }
         }
+        .measureListCoverRowWidth()
         .padding(.vertical, 4)
     }
 }

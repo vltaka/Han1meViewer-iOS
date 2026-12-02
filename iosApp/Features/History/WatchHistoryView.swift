@@ -8,6 +8,8 @@ struct WatchHistoryView: View {
     @AppStorage("mine.local-history.layout") private var layout = "list"
     @AppStorage("mine.local-history.columns") private var gridColumnCount = 3
     @AppStorage("mine.local-history.list-cover-width") private var listCoverWidth = 96.0
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var showingDisplaySettings = false
 
     init(environment: SharedAppEnvironment) {
@@ -19,6 +21,7 @@ struct WatchHistoryView: View {
     var body: some View {
         GeometryReader { container in
             content(containerWidth: container.size.width)
+                .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button { showingDisplaySettings = true } label: {
@@ -69,12 +72,13 @@ struct WatchHistoryView: View {
             } else if layout == "grid" {
                 grid(snapshot: snapshot, containerWidth: containerWidth)
             } else {
+                let listCoverWidth = effectiveListWidth(containerWidth)
                 List {
                     ForEach(snapshot.items) { item in
                         NavigationLink {
                             destination(item.videoCode)
                         } label: {
-                            WatchHistoryRowView(item: item, coverWidth: effectiveListWidth(containerWidth))
+                            WatchHistoryRowView(item: item, coverWidth: listCoverWidth)
                         }
                     }
                     .onDelete { offsets in
@@ -123,12 +127,14 @@ struct WatchHistoryView: View {
         min(maximumColumns(width), max(1, gridColumnCount))
     }
 
-    private func maximumListWidth(_ width: CGFloat) -> Double {
-        Double(max(68, min(360, (width - 84) * 0.5)))
-    }
-
     private func effectiveListWidth(_ width: CGFloat) -> CGFloat {
-        CGFloat(min(maximumListWidth(width), max(64, listCoverWidth.isFinite ? listCoverWidth : 96)))
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: listCoverWidth,
+            containerWidth: width,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            minimumTextWidth: listMinimumTextWidth
+        )
     }
 
     private func displaySettings(containerWidth: CGFloat) -> some View {
@@ -146,11 +152,11 @@ struct WatchHistoryView: View {
                             set: { gridColumnCount = $0 }
                         ), in: 1...maximumColumns(containerWidth))
                     } else {
-                        Text("封面大小：\(Int(effectiveListWidth(containerWidth))) pt")
+                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(effectiveListWidth(containerWidth).rounded())) pt")
                         Slider(value: Binding(
-                            get: { Double(effectiveListWidth(containerWidth)) },
-                            set: { listCoverWidth = $0 }
-                        ), in: 64...maximumListWidth(containerWidth), step: 4)
+                            get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
+                            set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
+                        ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
                         .accessibilityLabel("列表封面大小")
                     }
                 } footer: {
@@ -183,6 +189,7 @@ private struct WatchHistoryRowView: View {
                 Text(item.watchedAtText).font(.caption).foregroundStyle(.secondary)
             }
         }
+        .measureListCoverRowWidth()
         .padding(.vertical, 4)
     }
 }

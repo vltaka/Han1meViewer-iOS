@@ -21,7 +21,7 @@ enum AppLogger {
     static let enabledKey = "diagnostic_logging_enabled"
 
     private static let maxFileBytes = 512 * 1024            // 512 KB per file
-    private static let maxRollCount = 2                     // keep .log + .1.log
+    private static let maxRollCount = 2                     // keep app.log + two rolled files
     private static let retention: TimeInterval = 7 * 24 * 3600 // 7 days
 
     private static let queue = DispatchQueue(label: "com.han1meviewer.applogger")
@@ -39,28 +39,98 @@ enum AppLogger {
     /// Records one breadcrumb. No-op when logging is disabled.
     static func log(_ message: String) {
         guard isEnabled else { return }
-        let line = "[\(isoFormatter.string(from: Date()))] \(redact(message))\n"
+        let timestamp = Date()
         queue.async {
+            // Recheck on the serial queue so disabling logging also drops
+            // breadcrumbs that were queued just before the setting changed.
+            guard isEnabled else { return }
+            let line = "[\(isoFormatter.string(from: timestamp))] \(redact(message))\n"
             appendAndRotate(line)
             pruneOldFiles()
         }
     }
 
+#if LOGGER_TESTING
+    /// Isolates behavior tests from the user's Documents/Logs directory.
+    private static var testLogsDirectory: URL?
+
+    static func setLogsDirectoryForTesting(_ directory: URL?) {
+        testLogsDirectory = directory
+    }
+#endif
+
     /// Directory shown in Files → On My iPhone/iPad → Han1meViewer → Logs.
     static func logsDirectory() -> URL {
+#if LOGGER_TESTING
+        let dir = testLogsDirectory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Logs", isDirectory: true)
+#else
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("Logs", isDirectory: true)
+#endif
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
+    /// Creates one stable snapshot of all retained logs for the system share UI.
+    /// Running on the logger's serial queue ensures queued writes finish before
+    /// the snapshot is read, without blocking the main thread.
+    static func prepareExportFile(completion: @escaping (URL?) -> Void) {
+        queue.async {
+            pruneOldFiles()
+            let fileManager = FileManager.default
+            let orderedURLs = (0...maxRollCount).reversed().map { index in
+                index == 0 ? currentFileURL : rolledFileURL(index)
+            }
+            let sections = orderedURLs.compactMap { url -> String? in
+                guard fileManager.fileExists(atPath: url.path),
+                      let data = try? Data(contentsOf: url),
+                      let contents = String(data: data, encoding: .utf8),
+                      !contents.isEmpty else {
+                    return nil
+                }
+                return "===== \(url.lastPathComponent) =====\n\(redact(contents))"
+            }
+
+            guard !sections.isEmpty else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+
+            let destination = fileManager.temporaryDirectory
+                .appendingPathComponent("Han1meViewer-logs-\(UUID().uuidString)")
+                .appendingPathExtension("txt")
+            do {
+                try sections.joined(separator: "\n\n").write(
+                    to: destination,
+                    atomically: true,
+                    encoding: .utf8
+                )
+                DispatchQueue.main.async { completion(destination) }
+            } catch {
+                DispatchQueue.main.async { completion(nil) }
+            }
+        }
+    }
+
     /// Clears every diagnostic log file.
-    static func clear() {
+    static func clear(completion: (() -> Void)? = nil) {
         queue.async {
             let dir = logsDirectory()
             let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
             for url in urls { try? FileManager.default.removeItem(at: url) }
+            if let completion {
+                DispatchQueue.main.async(execute: completion)
+            }
         }
+    }
+
+    /// Removes a temporary export after the system share sheet is dismissed.
+    static func removeExportFile(at url: URL) {
+        guard url.isFileURL,
+              url.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL,
+              url.lastPathComponent.hasPrefix("Han1meViewer-logs-") else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// Approximate total size of the logs on disk (for the settings row).
@@ -140,9 +210,24 @@ enum AppLogger {
         pattern: #"(?i)(cookie|token|session|csrf|authorization|password|_token|xsrf)([=:]\s*)\S+"#
     )
 
+    /// Entire header values can contain spaces and several short cookies.
+    private static let headerSecretRegex = try? NSRegularExpression(
+        pattern: #"(?i)\b(authorization|proxy-authorization|cookie|set-cookie)\s*:\s*[^\r\n]*"#
+    )
+    /// Never export signed media URLs, user-info credentials, or local paths.
+    private static let urlRegex = try? NSRegularExpression(
+        pattern: #"(?i)\b(?:https?|file)://[^\s<>\"']+"#
+    )
+
     private static func redact(_ input: String) -> String {
         var s = input
         let full = { (str: String) in NSRange(str.startIndex..<str.endIndex, in: str) }
+        if let r = headerSecretRegex {
+            s = r.stringByReplacingMatches(in: s, range: full(s), withTemplate: "$1: ***")
+        }
+        if let r = urlRegex {
+            s = r.stringByReplacingMatches(in: s, range: full(s), withTemplate: "[URL]")
+        }
         if let r = kvSecretRegex {
             s = r.stringByReplacingMatches(in: s, range: full(s), withTemplate: "$1$2***")
         }

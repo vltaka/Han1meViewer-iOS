@@ -4,6 +4,7 @@ struct SearchResultRow: View {
     let video: SearchVideoRow
     var coverLayout: VideoCoverLayout = .landscape
     var coverWidth: CGFloat = 96
+    var resizeWidth: CGFloat? = nil
     var coverHeight: CGFloat? = nil
 
     private var effectiveCoverWidth: CGFloat {
@@ -17,11 +18,22 @@ struct SearchResultRow: View {
         return effectiveCoverWidth / coverLayout.aspectRatio
     }
 
+    private var effectiveResizeWidth: CGFloat {
+        if let resizeWidth, resizeWidth.isFinite, resizeWidth > 0 {
+            return resizeWidth
+        }
+        return VideoCoverSizing.imageResizeWidth(
+            coverWidth: effectiveCoverWidth,
+            ratio: coverLayout.aspectRatio,
+            originalRatio: VideoCoverLayout.landscape.aspectRatio
+        )
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             VideoCardCover(
                 urlString: video.coverUrl,
-                resizeWidth: min(1024, max(128, (effectiveCoverWidth / 64).rounded(.up) * 64)),
+                resizeWidth: effectiveResizeWidth,
                 layout: coverLayout,
                 cornerRadius: 6
             )
@@ -39,6 +51,7 @@ struct SearchResultRow: View {
                 }
             }
         }
+        .measureListCoverRowWidth()
         .videoCardSurface()
     }
 }

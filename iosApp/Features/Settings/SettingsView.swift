@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Han1meShared
 import Darwin
 
@@ -11,6 +12,12 @@ struct SettingsView: View {
     @State private var crashReportSummary = CrashReporter.latestReportSummary()
     @AppStorage(AppLogger.enabledKey) private var diagnosticLoggingEnabled = true
     @State private var logSizeText = "—"
+    @State private var isPreparingLogExport = false
+    @State private var logExportItem: LogExportItem?
+    @State private var logExportFileURL: URL?
+    @State private var logExportRequestID: UUID?
+    @State private var isSettingsVisible = false
+    @State private var logExportError: String?
     @State private var selectedDomain = AppDomain.usesCustomMirror
         ? "custom:\(AppDomain.currentHomeURL)"
         : AppDomain.selectedPresetURL
@@ -120,11 +127,59 @@ struct SettingsView: View {
             await refreshCacheSize()
             refreshLogSize()
         }
+        .onAppear { isSettingsVisible = true }
+        .onDisappear {
+            isSettingsVisible = false
+            logExportRequestID = nil
+            isPreparingLogExport = false
+        }
+        .sheet(item: $logExportItem, onDismiss: cleanupLogExport) { item in
+            SettingsActivityView(activityItem: item.url) {
+                if logExportItem?.id == item.id { logExportItem = nil }
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .alert("无法导出日志", isPresented: Binding(
+            get: { logExportError != nil },
+            set: { if !$0 { logExportError = nil } }
+        )) {
+            Button("好", role: .cancel) { logExportError = nil }
+        } message: {
+            Text(logExportError ?? "")
+        }
     }
 
     private func refreshLogSize() {
         let bytes = AppLogger.totalSizeBytes()
         logSizeText = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private func prepareLogExport() {
+        guard !isPreparingLogExport, logExportItem == nil else { return }
+        let requestID = UUID()
+        logExportRequestID = requestID
+        isPreparingLogExport = true
+        AppLogger.prepareExportFile { url in
+            guard isSettingsVisible, logExportRequestID == requestID else {
+                if let url { AppLogger.removeExportFile(at: url) }
+                return
+            }
+            logExportRequestID = nil
+            isPreparingLogExport = false
+            if let url {
+                logExportFileURL = url
+                logExportItem = LogExportItem(url: url)
+            } else {
+                logExportError = String(localized: "没有可导出的日志文件，或日志文件无法读取。")
+            }
+        }
+    }
+
+    private func cleanupLogExport() {
+        if let url = logExportFileURL { AppLogger.removeExportFile(at: url) }
+        logExportFileURL = nil
+        logExportItem = nil
     }
 
     // MARK: - Sections
@@ -444,13 +499,16 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            ShareLink(item: AppLogger.logsDirectory()) {
-                SettingsNavigationRow(title: "导出 / 分享日志", systemImage: "square.and.arrow.up")
+            Button(action: prepareLogExport) {
+                SettingsNavigationRow(
+                    title: isPreparingLogExport ? "正在准备日志…" : "导出 / 分享日志",
+                    systemImage: isPreparingLogExport ? "hourglass" : "square.and.arrow.up"
+                )
             }
+            .disabled(isPreparingLogExport)
 
             Button(role: .destructive) {
-                AppLogger.clear()
-                refreshLogSize()
+                AppLogger.clear { refreshLogSize() }
             } label: {
                 Text("清除日志")
             }
@@ -749,4 +807,27 @@ private struct SettingsNavigationRow: View {
         Label(title, systemImage: systemImage)
             .foregroundStyle(.primary)
     }
+}
+
+private struct LogExportItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct SettingsActivityView: UIViewControllerRepresentable {
+    let activityItem: URL
+    let onComplete: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [activityItem], applicationActivities: nil)
+        // This controller is already presented by SwiftUI's sheet; do not
+        // anchor its popover to its own not-yet-laid-out view (zero-size rect).
+        controller.modalPresentationStyle = .pageSheet
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            DispatchQueue.main.async { onComplete() }
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

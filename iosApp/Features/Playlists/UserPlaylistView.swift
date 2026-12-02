@@ -7,6 +7,8 @@ struct UserPlaylistView: View {
     @AppStorage("mine.playlist-directory.layout") private var layout = "list"
     @AppStorage("mine.playlist-directory.columns") private var gridColumnCount = 3
     @AppStorage("mine.playlist-directory.list-cover-width") private var listCoverWidth = 96.0
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var showingDisplaySettings = false
 
     init(feature: UserPlaylistFeature, environment: SharedAppEnvironment) {
@@ -17,6 +19,7 @@ struct UserPlaylistView: View {
     var body: some View {
         GeometryReader { container in
             content(containerWidth: container.size.width)
+                .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button { showingDisplaySettings = true } label: {
@@ -72,13 +75,14 @@ struct UserPlaylistView: View {
             } else if layout == "grid" {
                 grid(snapshot: snapshot, containerWidth: containerWidth)
             } else {
+                let listCoverWidth = effectiveListWidth(containerWidth)
                 List {
                     Section {
                         ForEach(snapshot.playlists) { playlist in
                             NavigationLink {
                                 destination(playlist)
                             } label: {
-                                UserPlaylistRowView(playlist: playlist, coverWidth: effectiveListWidth(containerWidth))
+                                UserPlaylistRowView(playlist: playlist, coverWidth: listCoverWidth)
                             }
                             .onAppear { viewModel.loadMoreIfNeeded(currentItemID: playlist.id) }
                         }
@@ -135,12 +139,14 @@ struct UserPlaylistView: View {
         min(maximumColumns(width), max(1, gridColumnCount))
     }
 
-    private func maximumListWidth(_ width: CGFloat) -> Double {
-        Double(max(68, min(360, (width - 84) * 0.5)))
-    }
-
     private func effectiveListWidth(_ width: CGFloat) -> CGFloat {
-        CGFloat(min(maximumListWidth(width), max(64, listCoverWidth.isFinite ? listCoverWidth : 96)))
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: listCoverWidth,
+            containerWidth: width,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            minimumTextWidth: listMinimumTextWidth
+        )
     }
 
     private func displaySettings(containerWidth: CGFloat) -> some View {
@@ -158,11 +164,11 @@ struct UserPlaylistView: View {
                             set: { gridColumnCount = $0 }
                         ), in: 1...maximumColumns(containerWidth))
                     } else {
-                        Text("封面大小：\(Int(effectiveListWidth(containerWidth))) pt")
+                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(effectiveListWidth(containerWidth).rounded())) pt")
                         Slider(value: Binding(
-                            get: { Double(effectiveListWidth(containerWidth)) },
-                            set: { listCoverWidth = $0 }
-                        ), in: 64...maximumListWidth(containerWidth), step: 4)
+                            get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
+                            set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
+                        ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
                         .accessibilityLabel("列表封面大小")
                     }
                 } footer: {
@@ -209,6 +215,7 @@ private struct UserPlaylistRowView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        .measureListCoverRowWidth()
         .padding(.vertical, 4)
     }
 }

@@ -165,11 +165,13 @@ struct TabletRelatedSidebar: View {
     @AppStorage(RelatedVideoPreferenceKey.landscapeThumbnailWidth) private var storedLandscapeThumbnailWidth = RelatedVideoPreferenceKey.defaultLandscapeThumbnailWidth
     @AppStorage(RelatedVideoPreferenceKey.portraitGridColumnCount) private var storedPortraitGridColumnCount = RelatedVideoPreferenceKey.automaticGridColumnCount
     @State private var containerWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
 
     private var effectiveLandscapeThumbnailWidth: CGFloat {
         RelatedVideoPreferenceKey.effectiveLandscapeThumbnailWidth(
             storedWidth: storedLandscapeThumbnailWidth,
-            containerWidth: containerWidth
+            containerWidth: containerWidth,
+            minimumTextWidth: listMinimumTextWidth
         )
     }
 
@@ -335,24 +337,35 @@ private enum RelatedVideoPreferenceKey {
     static let defaultLandscapeThumbnailWidth = 128.0
     static let automaticGridColumnCount = 0
     static let minimumThumbnailWidth: CGFloat = 72
-    static let maximumThumbnailWidth: CGFloat = 240
+    static let maximumThumbnailWidth: CGFloat = CGFloat(VideoCoverSizing.listCoverWidthRange.upperBound)
     static let minimumGridCardWidth: CGFloat = 72
     static let maximumPortraitColumnCount = 6
     static let gridSpacing: CGFloat = 12
 
     static func thumbnailWidthRange(containerWidth: CGFloat) -> ClosedRange<Double> {
-        let width = containerWidth.isFinite && containerWidth > 0 ? containerWidth : 320
-        let maximum = max(minimumThumbnailWidth, min(maximumThumbnailWidth, width * 0.55))
-        let minimum = min(minimumThumbnailWidth, maximum)
-        return Double(minimum)...Double(maximum)
+        Double(minimumThumbnailWidth)...Double(maximumThumbnailWidth)
     }
 
-    static func effectiveLandscapeThumbnailWidth(storedWidth: Double, containerWidth: CGFloat) -> CGFloat {
-        let range = thumbnailWidthRange(containerWidth: containerWidth)
-        let requested = storedWidth.isFinite && storedWidth > 0
-            ? storedWidth
-            : defaultLandscapeThumbnailWidth
-        return CGFloat(min(range.upperBound, max(range.lowerBound, requested)))
+    static func preferredLandscapeThumbnailWidth(_ storedWidth: Double) -> Double {
+        VideoCoverSizing.normalizedPreferredListCoverWidth(
+            storedWidth.isFinite && storedWidth > 0 ? storedWidth : defaultLandscapeThumbnailWidth,
+            minimumWidth: minimumThumbnailWidth
+        )
+    }
+
+    static func effectiveLandscapeThumbnailWidth(
+        storedWidth: Double,
+        containerWidth: CGFloat,
+        minimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
+    ) -> CGFloat {
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: preferredLandscapeThumbnailWidth(storedWidth),
+            containerWidth: containerWidth,
+            horizontalInsets: 32,
+            minimumTextWidth: minimumTextWidth,
+            spacing: VideoCoverSizing.listRowSpacing * 2,
+            minimumWidth: minimumThumbnailWidth
+        )
     }
 
     static func effectivePortraitColumnCount(
@@ -430,6 +443,7 @@ private struct RelatedVideoSettingsSheet: View {
     let defaultPortraitColumnCount: Int
 
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @AppStorage(RelatedVideoPreferenceKey.landscapeThumbnailWidth)
     private var storedLandscapeThumbnailWidth = RelatedVideoPreferenceKey.defaultLandscapeThumbnailWidth
     @AppStorage(RelatedVideoPreferenceKey.portraitGridColumnCount)
@@ -442,8 +456,13 @@ private struct RelatedVideoSettingsSheet: View {
     private var effectiveThumbnailWidth: CGFloat {
         RelatedVideoPreferenceKey.effectiveLandscapeThumbnailWidth(
             storedWidth: storedLandscapeThumbnailWidth,
-            containerWidth: containerWidth
+            containerWidth: containerWidth,
+            minimumTextWidth: listMinimumTextWidth
         )
+    }
+
+    private var preferredThumbnailWidth: Double {
+        RelatedVideoPreferenceKey.preferredLandscapeThumbnailWidth(storedLandscapeThumbnailWidth)
     }
 
     private var selectedPortraitColumnCount: Int {
@@ -479,7 +498,7 @@ private struct RelatedVideoSettingsSheet: View {
                     HStack {
                         Text("缩略图宽度")
                         Spacer()
-                        Text("\(Int(effectiveThumbnailWidth.rounded())) pt")
+                        Text("设定 \(Int(preferredThumbnailWidth.rounded())) pt · 当前 \(Int(effectiveThumbnailWidth.rounded())) pt")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
@@ -494,10 +513,10 @@ private struct RelatedVideoSettingsSheet: View {
                             Text("\(Int(thumbnailWidthRange.upperBound.rounded()))")
                                 .font(.caption)
                         }
-                        .accessibilityValue(Text("\(Int(effectiveThumbnailWidth.rounded())) pt"))
+                        .accessibilityValue(Text("设定 \(Int(preferredThumbnailWidth.rounded())) pt · 当前 \(Int(effectiveThumbnailWidth.rounded())) pt"))
                     }
                 } footer: {
-                    Text("横版影片继续以列表显示；行高会随封面和文字内容自然变化。")
+                    Text("横版影片继续以列表显示；行高会随封面和文字内容自然变化。窗口空间不足时只临时限幅，不会覆盖已保存偏好。")
                 }
             } else {
                 Section {
@@ -555,16 +574,11 @@ private struct RelatedVideoSettingsSheet: View {
 
     private var thumbnailWidthBinding: Binding<Double> {
         Binding(
-            get: {
-                min(
-                    thumbnailWidthRange.upperBound,
-                    max(thumbnailWidthRange.lowerBound, Double(effectiveThumbnailWidth))
-                )
-            },
+            get: { preferredThumbnailWidth },
             set: {
-                storedLandscapeThumbnailWidth = min(
-                    thumbnailWidthRange.upperBound,
-                    max(thumbnailWidthRange.lowerBound, $0)
+                storedLandscapeThumbnailWidth = VideoCoverSizing.normalizedPreferredListCoverWidth(
+                    $0,
+                    minimumWidth: RelatedVideoPreferenceKey.minimumThumbnailWidth
                 )
             }
         )

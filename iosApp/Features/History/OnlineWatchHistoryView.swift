@@ -8,6 +8,8 @@ struct OnlineWatchHistoryView: View {
     @AppStorage("mine.online-history.layout") private var layout = "list"
     @AppStorage("mine.online-history.columns") private var storedGridColumns = 3
     @AppStorage("mine.online-history.list-cover-width") private var storedListCoverWidth = 96.0
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var showingDisplaySettings = false
 
     init(environment: SharedAppEnvironment) {
@@ -21,6 +23,7 @@ struct OnlineWatchHistoryView: View {
     var body: some View {
         GeometryReader { container in
             content(containerWidth: container.size.width)
+                .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         displayMenu
@@ -132,7 +135,13 @@ struct OnlineWatchHistoryView: View {
         isLoadingMore: Bool,
         containerWidth: CGFloat
     ) -> some View {
-        List {
+        let coverWidth = effectiveListCoverWidth(containerWidth)
+        let coverResizeWidth = VideoCoverSizing.imageResizeWidth(
+            coverWidth: coverWidth,
+            ratio: VideoCoverLayout.landscape.aspectRatio,
+            originalRatio: VideoCoverLayout.landscape.aspectRatio
+        )
+        return List {
             Section {
                 if snapshot.videos.isEmpty {
                     Text("暂无在线历史。")
@@ -144,7 +153,8 @@ struct OnlineWatchHistoryView: View {
                         } label: {
                             OnlineWatchHistoryRowView(
                                 video: video,
-                                coverWidth: effectiveListCoverWidth(containerWidth)
+                                coverWidth: coverWidth,
+                                resizeWidth: coverResizeWidth
                             )
                         }
                         .onAppear {
@@ -273,7 +283,7 @@ struct OnlineWatchHistoryView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
-                        Slider(value: listCoverWidthBinding, in: 64...320, step: 4) {
+                        Slider(value: listCoverWidthBinding, in: VideoCoverSizing.listCoverWidthRange, step: 4) {
                             Text("封面大小")
                         }
                         .accessibilityLabel(Text("封面大小"))
@@ -314,15 +324,13 @@ struct OnlineWatchHistoryView: View {
     }
 
     private var preferredListCoverWidth: Double {
-        storedListCoverWidth.isFinite
-            ? min(320, max(64, storedListCoverWidth))
-            : 96
+        VideoCoverSizing.normalizedPreferredListCoverWidth(storedListCoverWidth)
     }
 
     private var listCoverWidthBinding: Binding<Double> {
         Binding(
             get: { preferredListCoverWidth },
-            set: { storedListCoverWidth = min(320, max(64, $0)) }
+            set: { storedListCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
         )
     }
 
@@ -343,13 +351,14 @@ struct OnlineWatchHistoryView: View {
         return max(1, cardWidth - 16)
     }
 
-    private func maximumListCoverWidth(_ containerWidth: CGFloat) -> Double {
-        let safeWidth = containerWidth.isFinite ? max(1, containerWidth) : 320
-        return Double(max(1, min(320, (safeWidth - 64) * 0.5)))
-    }
-
     private func effectiveListCoverWidth(_ containerWidth: CGFloat) -> CGFloat {
-        CGFloat(min(maximumListCoverWidth(containerWidth), preferredListCoverWidth))
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: storedListCoverWidth,
+            containerWidth: containerWidth,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            minimumTextWidth: listMinimumTextWidth
+        )
     }
 
     private var actionErrorBinding: Binding<Bool> {
@@ -396,14 +405,11 @@ struct OnlineWatchHistoryView: View {
 private struct OnlineWatchHistoryRowView: View {
     let video: OnlineWatchHistoryRow
     let coverWidth: CGFloat
-
-    private var coverResizeWidth: CGFloat {
-        min(1024, max(128, (coverWidth / 64).rounded(.up) * 64))
-    }
+    let resizeWidth: CGFloat
 
     var body: some View {
         HStack(spacing: 12) {
-            CachedRemoteImage(urlString: video.coverUrl, resizeWidth: coverResizeWidth)
+            CachedRemoteImage(urlString: video.coverUrl, resizeWidth: resizeWidth)
                 .frame(width: coverWidth, height: coverWidth * 9 / 16)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
@@ -418,6 +424,7 @@ private struct OnlineWatchHistoryRowView: View {
                 }
             }
         }
+        .measureListCoverRowWidth()
         .padding(.vertical, 4)
     }
 }

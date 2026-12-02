@@ -123,6 +123,7 @@ struct KSPlayerView: View {
     @State private var speedSampleTask: Task<Void, Never>?
     @State private var doubleTapSeekFeedback: KSPlayerSeekFeedback?
     @State private var doubleTapSeekHUDHideTask: Task<Void, Never>?
+    @State private var rendererDiagnosticBudget = 8
 
     init(
         snapshot: VideoDetailScreenSnapshot,
@@ -259,10 +260,13 @@ struct KSPlayerView: View {
             KSPlayerLifecycleModifier(
                 volumeObserver: volumeObserver,
                 isWaitingForPlayback: statusObserver.isWaitingForPlayback,
+                isPlaying: playbackState.isPlaying,
                 onAppear: handlePlayerAppear,
                 onDisappear: handlePlayerDisappear,
                 onWaitingChanged: handleWaitingChanged,
-                onPhysicalVolumeChanged: handlePhysicalVolumeChanged
+                onPhysicalVolumeChanged: handlePhysicalVolumeChanged,
+                onScenePhaseChanged: handleScenePhaseChanged,
+                onDiagnostics: logPlayerDiagnostics
             )
         )
     }
@@ -286,6 +290,10 @@ struct KSPlayerView: View {
     }
 
     private func handlePlayerState(layer: KSPlayerLayer, state: KSPlayerState, url: URL) {
+        if rendererDiagnosticBudget > 0 {
+            rendererDiagnosticBudget -= 1
+            logPlayerDiagnostics("state-\(state)")
+        }
         statusObserver.handleKSPlayerState(state)
         playbackState.handleState(
             layer: layer,
@@ -366,6 +374,7 @@ struct KSPlayerView: View {
         if isBoosted { endBoost() }
         withAnimation(.easeInOut(duration: 0.18)) { showsControls.toggle() }
         AppLogger.log("gesture: tap controls=\(showsControls ? "show" : "hide")")
+        logPlayerDiagnostics("controls-tap")
         onControlsVisibilityChanged(showsControls)
         if showsControls { scheduleAutoHide() }
     }
@@ -392,6 +401,7 @@ struct KSPlayerView: View {
     // MARK: - Player lifecycle
 
     private func handlePlayerAppear() {
+        rendererDiagnosticBudget = 8
         scheduleAutoHide()
         SystemVolumeController.acquire()
         volumeObserver.start()
@@ -406,7 +416,9 @@ struct KSPlayerView: View {
     }
 
     private func handlePlayerDisappear() {
+        cancelTransientGestures()
         hideControlsTask?.cancel()
+        hideControlsTask = nil
         SystemVolumeController.release()
         volumeObserver.stop()
         physicalVolumeHUDHideTask?.cancel()
@@ -416,11 +428,72 @@ struct KSPlayerView: View {
         doubleTapSeekHUDHideTask?.cancel()
         doubleTapSeekHUDHideTask = nil
         doubleTapSeekFeedback = nil
+        physicalVolumeHUDActive = false
+        currentSpeedText = nil
         isSliderEditing = false
+        dragState = .none
         ignoresCurrentSwipe = false
         loadingHUDController.cancel()
         adaptiveQualityController.clearNotice()
         coordinator.playerLayer?.pause()
+    }
+
+    /// System UI can cancel a touch sequence without delivering onEnded.
+    /// Discard seek previews here; only a completed user gesture commits a seek.
+    private func cancelTransientGestures() {
+        longPressTask?.cancel()
+        longPressTask = nil
+        if isBoosted { endBoost() }
+        dragState = .none
+        isSliderEditing = false
+        sliderValue = TimeInterval(coordinator.timemodel.currentTime)
+        hasMovedToSwipe = false
+        ignoresCurrentSwipe = false
+        isPinching = false
+    }
+
+    private func handleScenePhaseChanged(_ phase: ScenePhase) {
+        if phase == .active {
+            if showsControls { scheduleAutoHide() }
+        } else {
+            cancelTransientGestures()
+            hideControlsTask?.cancel()
+            hideControlsTask = nil
+            physicalVolumeHUDHideTask?.cancel()
+            physicalVolumeHUDHideTask = nil
+            physicalVolumeHUDActive = false
+            doubleTapSeekHUDHideTask?.cancel()
+            doubleTapSeekHUDHideTask = nil
+            doubleTapSeekFeedback = nil
+        }
+    }
+
+    /// Snapshots only: background/foreground handling stays owned by KSPlayer.
+    private func logPlayerDiagnostics(_ event: String) {
+        guard let player = coordinator.playerLayer?.player else {
+            AppLogger.log("player renderer event=\(event) engine=none controls=\(showsControls)")
+            return
+        }
+        let playbackTime = player.currentPlaybackTime
+        let controls = showsControls
+        if let avPlayer = player as? KSAVPlayer {
+            let renderer = avPlayer.playerLayer
+            AppLogger.log(
+                "player renderer event=\(event) engine=av " +
+                    "attached=\(renderer.player === avPlayer.player) ready=\(renderer.isReadyForDisplay) " +
+                    "inWindow=\(avPlayer.view?.window != nil) " +
+                    "bounds=\(renderer.bounds.width)x\(renderer.bounds.height) " +
+                    "video=\(renderer.videoRect.width)x\(renderer.videoRect.height) " +
+                    "rate=\(avPlayer.player.rate) timeControl=\(avPlayer.player.timeControlStatus.rawValue) " +
+                    "itemStatus=\(avPlayer.player.currentItem?.status.rawValue ?? -1) " +
+                    "time=\(playbackTime) controls=\(controls)"
+            )
+        } else {
+            AppLogger.log(
+                "player renderer event=\(event) engine=other ready=\(player.isReadyToPlay) " +
+                    "time=\(playbackTime) controls=\(controls)"
+            )
+        }
     }
 
     private func handleWaitingChanged(_ waiting: Bool) {

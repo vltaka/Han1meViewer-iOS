@@ -166,6 +166,14 @@ jobs:
             -o "$RUNNER_TEMP/verify-cover-grid"
           "$RUNNER_TEMP/verify-cover-grid"
 
+      - name: Verify diagnostic log export snapshots
+        run: |
+          swiftc -parse-as-library -D LOGGER_TESTING -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
+            iosApp/Core/Diagnostics/AppLogger.swift \
+            tests/player-diagnostics/main.swift \
+            -o "$RUNNER_TEMP/verify-logger-export"
+          "$RUNNER_TEMP/verify-logger-export"
+
       - name: Build unsigned device app
         run: |
           # Stamp the IPA with a dev marker + short commit hash so the

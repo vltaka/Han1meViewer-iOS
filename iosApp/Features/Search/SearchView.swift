@@ -3,6 +3,8 @@ import UIKit
 import Han1meShared
 
 struct SearchView: View {
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var keyword = ""
     @State private var isShowingFilters = false
     @State private var isShowingDisplaySettings = false
@@ -26,6 +28,7 @@ struct SearchView: View {
         CompatibleNavigationStack {
             GeometryReader { container in
                 content(containerWidth: container.size.width)
+                    .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
                     .sheet(isPresented: $isShowingDisplaySettings) {
                         displaySettings(containerWidth: container.size.width)
                     }
@@ -223,7 +226,13 @@ struct SearchView: View {
     }
 
     private func resultList(snapshot: SearchScreenSnapshot, containerWidth: CGFloat) -> some View {
-        List {
+        let coverWidth = listCoverWidth(containerWidth: containerWidth)
+        let resizeWidth = VideoCoverSizing.imageResizeWidth(
+            coverWidth: coverWidth,
+            ratio: resultCoverLayout.aspectRatio,
+            originalRatio: VideoCoverLayout.landscape.aspectRatio
+        )
+        return List {
             Section {
                 if snapshot.results.isEmpty {
                     Text("没有找到结果。")
@@ -240,7 +249,8 @@ struct SearchView: View {
                             SearchResultRow(
                                 video: video,
                                 coverLayout: resultCoverLayout,
-                                coverWidth: listCoverWidth(containerWidth: containerWidth)
+                                coverWidth: coverWidth,
+                                resizeWidth: resizeWidth
                             )
                         }
                         .onAppear {
@@ -354,7 +364,7 @@ struct SearchView: View {
     }
 
     private func displaySettings(containerWidth: CGFloat) -> some View {
-        let widthRange = listCoverWidthRange(containerWidth: containerWidth)
+        let widthRange = VideoCoverSizing.listCoverWidthRange
         return CompatibleNavigationStack {
             Form {
                 Section {
@@ -386,21 +396,19 @@ struct SearchView: View {
                         HStack {
                             Text("封面大小")
                             Spacer()
-                            Text(verbatim: "\(Int(listCoverWidth(containerWidth: containerWidth).rounded())) pt")
+                            Text(verbatim: "设定 \(Int(preferredListCoverWidth.rounded())) pt · 当前 \(Int(listCoverWidth(containerWidth: containerWidth).rounded())) pt")
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
-                        if widthRange.lowerBound < widthRange.upperBound {
-                            Slider(
-                                value: listCoverWidthBinding(containerWidth: containerWidth),
-                                in: widthRange,
-                                step: 1
-                            ) {
-                                Text("封面大小")
-                            }
+                        Slider(
+                            value: listCoverWidthBinding,
+                            in: widthRange,
+                            step: 1
+                        ) {
+                            Text("封面大小")
                         }
                     } footer: {
-                        Text("封面和行高同步调整，图片保持原比例；上限随窗口宽度变化。")
+                        Text("封面和行高同步调整，图片保持原比例；当前窗口空间不足时只临时缩小显示，不会改写偏好。")
                     }
                 }
                 Section {
@@ -453,25 +461,24 @@ struct SearchView: View {
         return max(1, available / CGFloat(columns) - 16)
     }
 
-    private func listCoverWidthRange(containerWidth: CGFloat) -> ClosedRange<Double> {
-        // Leave text and navigation affordances room even in a narrow split view.
-        let maximum = max(1, min(320, (containerWidth - 64) * 0.55))
-        return Double(min(64, maximum))...Double(maximum)
+    private var listCoverWidthBinding: Binding<Double> {
+        Binding(
+            get: { VideoCoverSizing.normalizedPreferredListCoverWidth(storedListCoverWidth) },
+            set: { storedListCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
+        )
+    }
+
+    private var preferredListCoverWidth: Double {
+        VideoCoverSizing.normalizedPreferredListCoverWidth(storedListCoverWidth)
     }
 
     private func listCoverWidth(containerWidth: CGFloat) -> CGFloat {
-        let range = listCoverWidthRange(containerWidth: containerWidth)
-        let stored = storedListCoverWidth.isFinite ? storedListCoverWidth : 96
-        return CGFloat(min(range.upperBound, max(range.lowerBound, stored)))
-    }
-
-    private func listCoverWidthBinding(containerWidth: CGFloat) -> Binding<Double> {
-        Binding(
-            get: { Double(listCoverWidth(containerWidth: containerWidth)) },
-            set: {
-                let range = listCoverWidthRange(containerWidth: containerWidth)
-                storedListCoverWidth = min(range.upperBound, max(range.lowerBound, $0))
-            }
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: storedListCoverWidth,
+            containerWidth: containerWidth,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 100,
+            minimumTextWidth: listMinimumTextWidth
         )
     }
 

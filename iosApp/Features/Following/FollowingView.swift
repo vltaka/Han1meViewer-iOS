@@ -4,6 +4,8 @@ import Han1meShared
 
 struct FollowingView: View {
     @StateObject private var viewModel: FollowingViewModel
+    @State private var listRowContentWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var isArtistsExpanded = false
     /// Keep destinations outside the lazy containers; cells only select an item.
     @State private var pushedArtist: FollowingArtistRow?
@@ -26,6 +28,7 @@ struct FollowingView: View {
         CompatibleNavigationStack {
             GeometryReader { container in
                 content(containerWidth: container.size.width)
+                    .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
                     .navigationTitle("关注")
                     .logScreen("Following")
                     .refreshable {
@@ -114,7 +117,13 @@ struct FollowingView: View {
     // video grid. A self-sizing List cell measures that grid's complete height,
     // creating offscreen cards/images and firing pagination before scrolling.
     private func listContent(snapshot: FollowingScreenSnapshot, containerWidth: CGFloat) -> some View {
-        List {
+        let coverWidth = effectiveListCoverWidth(containerWidth)
+        let coverResizeWidth = VideoCoverSizing.imageResizeWidth(
+            coverWidth: coverWidth,
+            ratio: VideoCoverLayout.landscape.aspectRatio,
+            originalRatio: VideoCoverLayout.landscape.aspectRatio
+        )
+        return List {
             if !snapshot.artists.isEmpty {
                 Section {
                     artistsContent(snapshot: snapshot)
@@ -127,14 +136,14 @@ struct FollowingView: View {
                     HStack {
                         Text("列表封面大小")
                         Spacer()
-                        Text("\(Int(effectiveListCoverWidth(containerWidth))) pt")
+                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(coverWidth.rounded())) pt")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     Slider(value: Binding(
-                        get: { Double(effectiveListCoverWidth(containerWidth)) },
-                        set: { listCoverWidth = $0 }
-                    ), in: 64...maximumListCoverWidth(containerWidth), step: 4)
+                        get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
+                        set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
+                    ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
                     .accessibilityLabel("列表封面大小")
                 }
                 .padding(.vertical, 4)
@@ -149,7 +158,11 @@ struct FollowingView: View {
                                 commentFeature: commentFeature
                             )
                         } label: {
-                            FollowingVideoRowView(video: video, coverWidth: effectiveListCoverWidth(containerWidth))
+                            FollowingVideoRowView(
+                                video: video,
+                                coverWidth: coverWidth,
+                                resizeWidth: coverResizeWidth
+                            )
                         }
                         .onAppear {
                             viewModel.loadMoreIfNeeded(currentItemID: video.id)
@@ -306,12 +319,14 @@ struct FollowingView: View {
         updatesLayout == "grid"
     }
 
-    private func maximumListCoverWidth(_ containerWidth: CGFloat) -> Double {
-        Double(max(68, min(360, (containerWidth - 84) * 0.5)))
-    }
-
     private func effectiveListCoverWidth(_ containerWidth: CGFloat) -> CGFloat {
-        CGFloat(min(maximumListCoverWidth(containerWidth), max(64, listCoverWidth.isFinite ? listCoverWidth : 96)))
+        VideoCoverSizing.effectiveListCoverWidth(
+            storedWidth: listCoverWidth,
+            containerWidth: containerWidth,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            minimumTextWidth: listMinimumTextWidth
+        )
     }
 
     private var effectiveGridColumnCount: Int {
@@ -372,10 +387,11 @@ private struct FollowingArtistCell: View {
 private struct FollowingVideoRowView: View {
     let video: FollowingVideoRow
     let coverWidth: CGFloat
+    let resizeWidth: CGFloat
 
     var body: some View {
         HStack(spacing: 12) {
-            CachedRemoteImage(urlString: video.coverUrl, resizeWidth: min(1024, max(128, (coverWidth / 64).rounded(.up) * 64)))
+            CachedRemoteImage(urlString: video.coverUrl, resizeWidth: resizeWidth)
                 .frame(width: coverWidth, height: coverWidth * 9 / 16)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
@@ -390,6 +406,7 @@ private struct FollowingVideoRowView: View {
                 }
             }
         }
+        .measureListCoverRowWidth()
         .padding(.vertical, 4)
     }
 }

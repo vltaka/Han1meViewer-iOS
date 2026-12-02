@@ -74,6 +74,75 @@ enum VideoCoverSizing {
     static let cardHorizontalPadding: CGFloat = 16
     static let pageHorizontalPadding: CGFloat = 32
     static let gridSpacing: CGFloat = 12
+    /// User preference range for list covers. The rendered width is separately
+    /// clamped to the current row so split-view changes never rewrite this value.
+    static let listCoverWidthRange: ClosedRange<Double> = 64...480
+    static let defaultListCoverWidth: Double = 96
+    static let listRowSpacing: CGFloat = 12
+    static let listMinimumTextWidth: CGFloat = 144
+
+    static func normalizedPreferredListCoverWidth(
+        _ value: Double,
+        minimumWidth: CGFloat = 64
+    ) -> Double {
+        let minimum = min(
+            listCoverWidthRange.upperBound,
+            max(listCoverWidthRange.lowerBound, Double(minimumWidth.isFinite ? minimumWidth : 64))
+        )
+        guard value.isFinite else { return max(defaultListCoverWidth, minimum) }
+        return min(listCoverWidthRange.upperBound, max(minimum, value))
+    }
+
+    /// Reserve actual row chrome, the inter-column gap, and a minimum text
+    /// column before deciding how much of the row the cover may occupy.
+    static func maximumListCoverWidth(
+        containerWidth: CGFloat,
+        horizontalInsets: CGFloat = 48,
+        trailingAccessoryWidth: CGFloat = 0,
+        minimumTextWidth: CGFloat = listMinimumTextWidth,
+        spacing: CGFloat = listRowSpacing
+    ) -> CGFloat {
+        let width = containerWidth.isFinite && containerWidth > 0 ? containerWidth : 320
+        let insets = horizontalInsets.isFinite && horizontalInsets > 0 ? horizontalInsets : 0
+        let accessory = trailingAccessoryWidth.isFinite && trailingAccessoryWidth > 0
+            ? trailingAccessoryWidth
+            : 0
+        let textWidth = minimumTextWidth.isFinite && minimumTextWidth > 0
+            ? minimumTextWidth
+            : listMinimumTextWidth
+        let safeSpacing = spacing.isFinite && spacing > 0 ? spacing : 0
+        let maximum = CGFloat(listCoverWidthRange.upperBound)
+        // The preference minimum must not force the image over its row budget.
+        // Very narrow windows and accessibility text may render below 64pt.
+        let available = width - insets - accessory - textWidth - safeSpacing
+        return min(maximum, max(1, available))
+    }
+
+    static func effectiveListCoverWidth(
+        storedWidth: Double,
+        containerWidth: CGFloat,
+        measuredRowWidth: CGFloat = 0,
+        horizontalInsets: CGFloat = 48,
+        trailingAccessoryWidth: CGFloat = 0,
+        minimumTextWidth: CGFloat = listMinimumTextWidth,
+        spacing: CGFloat = listRowSpacing,
+        minimumWidth: CGFloat = 64
+    ) -> CGFloat {
+        let preferred = CGFloat(normalizedPreferredListCoverWidth(storedWidth, minimumWidth: minimumWidth))
+        // A measured label width already excludes List margins, row insets and
+        // the NavigationLink chevron. Insets are only a first-frame fallback.
+        let container = containerWidth.isFinite && containerWidth > 0 ? containerWidth : 320
+        let hasMeasurement = measuredRowWidth.isFinite && measuredRowWidth > 0 && measuredRowWidth <= container
+        let width = hasMeasurement ? measuredRowWidth : container
+        let maximum = maximumListCoverWidth(
+            containerWidth: width,
+            horizontalInsets: hasMeasurement ? 0 : horizontalInsets,
+            trailingAccessoryWidth: trailingAccessoryWidth,
+            minimumTextWidth: minimumTextWidth,
+            spacing: spacing
+        )
+        return min(maximum, preferred)
+    }
 
     static func isCustomized(_ value: Double) -> Bool {
         value.isFinite && value > 0
@@ -204,5 +273,28 @@ enum VideoCoverSizing {
     static func imageResizeWidth(coverWidth: CGFloat, ratio: CGFloat, originalRatio: CGFloat) -> CGFloat {
         let required = coverWidth * max(1, originalRatio / ratio)
         return min(1024, max(128, (required / 64).rounded(.up) * 64))
+    }
+}
+
+/// Measure the content proposed to list labels, after system margins and any
+/// navigation accessory. Use the narrowest visible label for mixed row types.
+struct ListCoverRowWidthPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        guard next.isFinite, next > 0 else { return }
+        value = value > 0 ? min(value, next) : next
+    }
+}
+
+extension View {
+    func measureListCoverRowWidth() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: ListCoverRowWidthPreferenceKey.self, value: proxy.size.width)
+                }
+            }
     }
 }

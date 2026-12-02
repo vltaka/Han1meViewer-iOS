@@ -21,23 +21,14 @@ struct KSPlayerControlsOverlay: View {
     let onScheduleAutoHide: () -> Void
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [.black.opacity(0.5), .clear, .black.opacity(0.55)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-
-            VStack(spacing: 0) {
-                topBar
-                Spacer()
-                bottomBar
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .foregroundStyle(.white)
+        VStack(spacing: 0) {
+            topBar
+            Spacer()
+            bottomBar
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -54,6 +45,7 @@ struct KSPlayerControlsOverlay: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.leading, 4)
@@ -90,6 +82,7 @@ struct KSPlayerControlsOverlay: View {
             Text(KSPlayerDisplayFormatter.time(sliderValue))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
 
             KSPlayerBufferedSlider(
                 value: $sliderValue,
@@ -124,6 +117,7 @@ struct KSPlayerControlsOverlay: View {
             Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
 
             playbackRateMenu
 
