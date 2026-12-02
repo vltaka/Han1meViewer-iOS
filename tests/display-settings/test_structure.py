@@ -102,15 +102,21 @@ class DisplaySettingsContracts(unittest.TestCase):
             text = source(path)
             with self.subTest(page=path):
                 self.assertIn("@ScaledMetric(relativeTo: .body)", text)
+                self.assertIn("ListCoverWidthControl(", text)
                 self.assertIn("measuredRowWidth: listRowContentWidth", text)
                 self.assertIn("minimumTextWidth: listMinimumTextWidth", text)
                 self.assertIn(".onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }", text)
-                self.assertIn("VideoCoverSizing.listCoverWidthRange", text)
-                self.assertIn("normalizedPreferredListCoverWidth", text)
                 row = source("Features/Search/SearchResultRow.swift") if "SearchView" in path else text
                 self.assertIn(".measureListCoverRowWidth()", row)
         search_row = source("Features/Search/SearchResultRow.swift")
         self.assertLess(search_row.index(".measureListCoverRowWidth()"), search_row.index(".videoCardSurface()"))
+        sizing = source("Core/UI/VideoCoverSizing.swift")
+        control = body(sizing, "struct ListCoverWidthControl:")
+        self.assertIn("listCoverWidthRange: ClosedRange<Double> = 64...640", sizing)
+        self.assertIn('Text("当前 \\(Int(preferredWidth.rounded())) pt")', control)
+        self.assertIn('Text("最大 \\(Int(range.upperBound.rounded())) pt")', control)
+        self.assertIn('Text("当前显示 \\(Int(clampedWidth.rounded())) pt（受空间限制）")', control)
+        self.assertIn("if isClampedForLayout", control)
 
     def test_download_budget_keeps_the_button_and_its_gap(self):
         text = source("Features/Downloads/DownloadsView.swift")
@@ -136,6 +142,8 @@ class DisplaySettingsContracts(unittest.TestCase):
                 self.assertIn("normalizedPreferredListCoverWidth", binding)
                 self.assertNotIn("effective", binding)
                 self.assertNotIn("containerWidth", binding)
+        sizing = source("Core/UI/VideoCoverSizing.swift")
+        control = body(sizing, "struct ListCoverWidthControl:")
         for path in (
             "Features/History/WatchHistoryView.swift",
             "Features/Downloads/DownloadsView.swift",
@@ -145,8 +153,9 @@ class DisplaySettingsContracts(unittest.TestCase):
         ):
             text = source(path)
             with self.subTest(page=path):
-                self.assertIn("get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) }", text)
-                self.assertIn("set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }", text)
+                self.assertIn("ListCoverWidthControl(", text)
+                self.assertIn("normalizedPreferredListCoverWidth(value", control)
+                self.assertIn("value = VideoCoverSizing.normalizedPreferredListCoverWidth($0", control)
 
     def test_related_preference_default_and_render_budget_use_the_same_normalization(self):
         text = source("Features/VideoDetail/RelatedVideoComponents.swift")
@@ -254,26 +263,39 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("Capsule", chip)
         self.assertIn("accessibilityReduceMotion", chip)
 
-    def test_related_sidebar_keeps_layout_and_exposes_only_matching_control(self):
+    def test_related_sidebar_exposes_persistent_list_and_grid_modes(self):
         text = source("Features/VideoDetail/RelatedVideoComponents.swift")
         sidebar = body(text, "struct TabletRelatedSidebar:")
         settings = body(text, "private struct RelatedVideoSettingsSheet:")
-        self.assertIn("RelatedVideoSettingsButton(", sidebar)
-        self.assertIn("if coverLayout == .hanimePortrait", sidebar)
-        self.assertIn("LazyVGrid", sidebar)
-        self.assertIn("thumbnailWidth: effectiveLandscapeThumbnailWidth", sidebar)
-        self.assertIn("if coverLayout == .landscape", settings)
-        self.assertNotIn("Picker(", settings)
-        for key in ("video_detail_related_landscape_thumbnail_width", "video_detail_related_portrait_grid_column_count"):
-            self.assertIn(f'"{key}"', text)
+        self.assertIn('@AppStorage(RelatedVideoPreferenceKey.sidebarLayout)', sidebar)
+        self.assertIn('static let sidebarLayout = "video_detail_related_sidebar_layout"', text)
+        self.assertIn('static let defaultSidebarLayout = "list"', text)
+        self.assertIn('if sidebarLayout == "grid"', sidebar)
+        self.assertIn("LazyVGrid(", sidebar)
+        self.assertIn("TabletRelatedVideoRow(", sidebar)
+        self.assertIn("coverLayout: coverLayout", sidebar)
+        self.assertIn('Picker("显示方式", selection: $sidebarLayout)', settings)
+        self.assertIn('Text("列表").tag("list")', settings)
+        self.assertIn('Text("网格").tag("grid")', settings)
+        self.assertIn("ListCoverWidthControl(", settings)
+        self.assertIn("Stepper(value: gridColumnCountBinding", settings)
+        self.assertIn("sidebarLayout = RelatedVideoPreferenceKey.defaultSidebarLayout", settings)
+        self.assertIn("storedPortraitGridColumnCount = RelatedVideoPreferenceKey.automaticGridColumnCount", settings)
+        self.assertIn("RelatedVideoPreferenceKey.effectiveLandscapeThumbnailWidth(", sidebar)
+        self.assertIn("coverLayout: coverLayout", text)
+        self.assertIn("heightLimitedListCoverWidth(rowWidth, aspectRatio: coverLayout.aspectRatio)", text)
+        self.assertIn("coverLayout: VideoCoverLayout = .landscape", text)
         self.assertIn("ScrollView {\n            LazyVStack", sidebar)
-        # Preserve the unmeasured sentinel in both the grid and its settings.
-        # Turning zero into one here incorrectly clamps the default to one column.
-        width = body(sidebar, "private var portraitGridWidth:")
+        # Preserve the unmeasured sentinel and use the same content width as the rendered grid.
+        width = body(sidebar, "private var gridContentWidth:")
         self.assertIn("containerWidth > 0 else { return 0 }", width)
-        self.assertIn("containerWidth: portraitGridWidth", sidebar)
-        self.assertIn("? portraitGridWidth : containerWidth", sidebar)
-        self.assertNotIn("containerWidth: max(1, containerWidth - 24)", sidebar)
+        self.assertIn("containerWidth: gridContentWidth", sidebar)
+        self.assertIn("containerWidth: containerWidth", sidebar)
+        settings_grid_width = body(settings, "private var gridContentWidth:")
+        self.assertIn("containerWidth > 0 else { return 0 }", settings_grid_width)
+        self.assertIn("containerWidth - 24", settings_grid_width)
+        settings_columns = body(settings, "private var effectiveGridColumnCount:")
+        self.assertIn("containerWidth: gridContentWidth", settings_columns)
 
     def test_non_sidebar_related_grid_keeps_existing_layout(self):
         grid = body(source("Features/VideoDetail/RelatedVideoComponents.swift"), "struct RelatedVideoGrid:")
@@ -298,6 +320,25 @@ class DisplaySettingsContracts(unittest.TestCase):
         for language in ("zh-Hans", "zh-Hant", "en"):
             self.assertTrue(popular[language]["stringUnit"]["value"])
         self.assertIn("标签结果封面", resources["VideoCover.xcstrings"]["strings"])
+        for key in (
+            "当前 %lld pt",
+            "最大 %lld pt",
+            "当前显示 %lld pt（受空间限制）",
+            "当前 %lld pt；最大 %lld pt",
+            "列表封面大小",
+            "缩略图宽度",
+            "显示方式",
+            "列表",
+            "网格",
+            "网格列数",
+            "%lld 列",
+            "%lld 列（当前 %lld 列）",
+        ):
+            with self.subTest(localization=key):
+                localizations = resources["Localizable.xcstrings"]["strings"][key]["localizations"]
+                self.assertEqual(set(localizations), {"en", "zh-Hans", "zh-Hant"})
+                for language in ("en", "zh-Hans", "zh-Hant"):
+                    self.assertTrue(localizations[language]["stringUnit"]["value"])
 
 
 if __name__ == "__main__":

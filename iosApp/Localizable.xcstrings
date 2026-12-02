@@ -1,6 +1,125 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "当前 %lld pt": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Current %lld pt"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前 %lld pt"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "目前 %lld pt"}}
+      }
+    },
+    "最大 %lld pt": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Maximum %lld pt"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "最大 %lld pt"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "最大 %lld pt"}}
+      }
+    },
+    "当前显示 %lld pt（受空间限制）": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Showing %lld pt (limited by space)"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前显示 %lld pt（受空间限制）"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "目前顯示 %lld pt（受空間限制）"}}
+      }
+    },
+    "当前 %lld pt；最大 %lld pt": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Current %lld pt; maximum %lld pt"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前 %lld pt；最大 %lld pt"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "目前 %lld pt；最大 %lld pt"}}
+      }
+    },
+    "列表封面大小": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "List cover size"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "列表封面大小"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "清單封面大小"}}
+      }
+    },
+    "封面大小": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Cover size"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "封面大小"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "封面大小"}}
+      }
+    },
+    "缩略图宽度": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Thumbnail width"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "缩略图宽度"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "縮圖寬度"}}
+      }
+    },
+    "显示方式": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Display mode"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "显示方式"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "顯示方式"}}
+      }
+    },
+    "列表": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "List"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "列表"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "清單"}}
+      }
+    },
+    "网格": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Grid"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "网格"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "網格"}}
+      }
+    },
+    "网格列数": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Grid columns"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "网格列数"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "網格欄數"}}
+      }
+    },
+    "%lld 列": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "%lld columns"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "%lld 列"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "%lld 欄"}}
+      }
+    },
+    "%lld 列（当前 %lld 列）": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "%lld columns (currently %lld)"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "%lld 列（当前 %lld 列）"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "%lld 欄（目前 %lld 欄）"}}
+      }
+    },
+    "相关影片设置": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Related video settings"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "相关影片设置"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "相關影片設定"}}
+      }
+    },
+    "封面保持原比例；窗口空间不足或行高过大时临时缩小显示，不会改写偏好。": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Covers keep their aspect ratio; they are temporarily reduced when row space is limited or rows would be too tall. Your preference is unchanged."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "封面保持原比例；窗口空间不足或行高过大时临时缩小显示，不会改写偏好。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "封面保持原比例；視窗空間不足或列高過大時會暫時縮小顯示，不會改寫偏好。"}}
+      }
+    },
+    "列数按当前窗口宽度适配，窄屏会自动减少列数。": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The column count adapts to the current window width and decreases automatically on narrow screens."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "列数按当前窗口宽度适配，窄屏会自动减少列数。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "欄數會依目前視窗寬度調整，窄螢幕會自動減少欄數。"}}
+      }
+    },
+    "此设置只影响播放页的相关影片。": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "This setting only affects related videos on the playback page."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "此设置只影响播放页的相关影片。"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "此設定只影響播放頁的相關影片。"}}
+      }
+    },
     "Cloudflare": {
       "localizations": {
         "en": {

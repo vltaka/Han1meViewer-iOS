@@ -157,19 +157,24 @@ expect(
     "More columns must reduce each cover width while filling the same row"
 )
 // List preferences stay independent from the row's current rendering budget.
-expect(VideoCoverSizing.listCoverWidthRange == 64...480, "List settings must allow the expanded range")
+expect(VideoCoverSizing.listCoverWidthRange == 64...640, "List settings must allow the expanded preference range")
 expect(VideoCoverSizing.normalizedPreferredListCoverWidth(1) == 64, "Preferences must retain their minimum")
-expect(VideoCoverSizing.normalizedPreferredListCoverWidth(999) == 480, "Preferences must retain their maximum")
+expect(VideoCoverSizing.normalizedPreferredListCoverWidth(999) == 640, "Preferences must retain the 640pt maximum")
 expect(VideoCoverSizing.normalizedPreferredListCoverWidth(.nan) == 96, "Invalid preferences must use the list default")
 expect(VideoCoverSizing.normalizedPreferredListCoverWidth(.infinity) == 96, "Infinite preferences must use the list default")
 expect(VideoCoverSizing.normalizedPreferredListCoverWidth(-1, minimumWidth: 72) == 72, "Related thumbnails must retain their own minimum")
 expect(VideoCoverSizing.normalizedPreferredListCoverWidth(1, minimumWidth: -1) == 64, "Invalid minimums must not escape the slider range")
-expect(VideoCoverSizing.normalizedPreferredListCoverWidth(.nan, minimumWidth: 999) == 480, "Fallback preference must remain bounded")
-expect(close(VideoCoverSizing.maximumListCoverWidth(containerWidth: 1024), 480), "Wide rows must allow the full preference range")
+expect(VideoCoverSizing.normalizedPreferredListCoverWidth(.nan, minimumWidth: 999) == 640, "Fallback preference must remain bounded")
+expect(close(VideoCoverSizing.maximumListCoverWidth(containerWidth: 1024), 640), "Wide rows must allow the full preference range")
 expect(close(VideoCoverSizing.maximumListCoverWidth(containerWidth: 390, horizontalInsets: 84), 150), "First-frame budget must reserve margins and a navigation chevron")
 expect(close(VideoCoverSizing.maximumListCoverWidth(containerWidth: 390, horizontalInsets: 84, trailingAccessoryWidth: 56), 94), "Active downloads must reserve the 44pt button and its second 12pt gap")
 expect(close(VideoCoverSizing.maximumListCoverWidth(containerWidth: 240, horizontalInsets: 84), 1), "A narrow row must shrink below the preference minimum instead of overflowing")
 expect(close(VideoCoverSizing.maximumListCoverWidth(containerWidth: 390, horizontalInsets: 84, minimumTextWidth: 288), 6), "Larger dynamic text must reduce cover width")
+expect(close(VideoCoverSizing.heightLimitedListCoverWidth(640, aspectRatio: 16.0 / 9.0), 640), "Landscape related covers must fit within the row-height ceiling")
+expect(close(VideoCoverSizing.heightLimitedListCoverWidth(640, aspectRatio: 268.0 / 394.0), (268.0 / 394.0) * 360), "Portrait related covers must shrink to the row-height ceiling")
+expect(close(VideoCoverSizing.heightLimitedListCoverWidth(.infinity, aspectRatio: .nan), 1), "Invalid widths must fall back to a safe positive size")
+expect(close(VideoCoverSizing.effectiveListCoverWidth(storedWidth: 640, containerWidth: 1200, horizontalInsets: 84, minimumTextWidth: 144), 640), "The maximum preference must survive on a sufficiently wide row")
+expect(close(VideoCoverSizing.effectiveListCoverWidth(storedWidth: 640, containerWidth: 390, horizontalInsets: 84, minimumTextWidth: 144), 150), "Narrow rows must clamp a 640pt preference to available space")
 expect(close(VideoCoverSizing.effectiveListCoverWidth(storedWidth: 480, containerWidth: 1024, measuredRowWidth: 300, horizontalInsets: 84), 144), "Measured row content must replace fallback margins without subtracting them twice")
 expect(close(VideoCoverSizing.effectiveListCoverWidth(storedWidth: 480, containerWidth: 390, measuredRowWidth: 1024, horizontalInsets: 84), 150), "Stale measurements wider than the new container must use fallback chrome")
 expect(close(VideoCoverSizing.effectiveListCoverWidth(storedWidth: 480, containerWidth: 1024, measuredRowWidth: 300, trailingAccessoryWidth: 56), 88), "Measured download labels must still reserve their inline button")
@@ -182,7 +187,7 @@ expect(close(wideListCover, 476), "Returning to a wide window must recover the o
 expect(listPreference == 476, "Rendering must not rewrite the selected preference")
 
 for window in [CGFloat(80), 200, 240, 320, 390, 744, 1024, 1600, .nan, .infinity, -1, 0] {
-    for stored in [Double(-100), 0, 64, 96, 320, 480, 10000, .nan, .infinity, -.infinity] {
+    for stored in [Double(-100), 0, 64, 96, 320, 480, 640, 10000, .nan, .infinity, -.infinity] {
         for textWidth in [CGFloat(144), 216, 288, 432] {
             let width = VideoCoverSizing.effectiveListCoverWidth(
                 storedWidth: stored,
@@ -191,7 +196,7 @@ for window in [CGFloat(80), 200, 240, 320, 390, 744, 1024, 1600, .nan, .infinity
                 trailingAccessoryWidth: 56,
                 minimumTextWidth: textWidth
             )
-            expect(width.isFinite && width >= 1 && width <= 480, "All list boundaries must produce a finite bounded cover")
+            expect(width.isFinite && width >= 1 && width <= 640, "All list boundaries must produce a finite bounded cover")
             expect(width <= CGFloat(VideoCoverSizing.normalizedPreferredListCoverWidth(stored)), "A row may only shrink the normalized preference")
             let safeWindow = window.isFinite && window > 0 ? window : 320
             let budget = safeWindow - 84 - 56 - textWidth - 12

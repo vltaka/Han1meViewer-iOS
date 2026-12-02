@@ -164,29 +164,31 @@ struct TabletRelatedSidebar: View {
 
     @AppStorage(RelatedVideoPreferenceKey.landscapeThumbnailWidth) private var storedLandscapeThumbnailWidth = RelatedVideoPreferenceKey.defaultLandscapeThumbnailWidth
     @AppStorage(RelatedVideoPreferenceKey.portraitGridColumnCount) private var storedPortraitGridColumnCount = RelatedVideoPreferenceKey.automaticGridColumnCount
+    @AppStorage(RelatedVideoPreferenceKey.sidebarLayout) private var sidebarLayout = RelatedVideoPreferenceKey.defaultSidebarLayout
     @State private var containerWidth: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
 
-    private var effectiveLandscapeThumbnailWidth: CGFloat {
+    private var effectiveListThumbnailWidth: CGFloat {
         RelatedVideoPreferenceKey.effectiveLandscapeThumbnailWidth(
             storedWidth: storedLandscapeThumbnailWidth,
             containerWidth: containerWidth,
-            minimumTextWidth: listMinimumTextWidth
+            minimumTextWidth: listMinimumTextWidth,
+            coverLayout: coverLayout
         )
     }
 
     // A zero width means layout has not been measured yet. Keep that sentinel
     // so the first frame uses the requested columns instead of flashing one.
-    private var portraitGridWidth: CGFloat {
+    private var gridContentWidth: CGFloat {
         guard containerWidth.isFinite, containerWidth > 0 else { return 0 }
         return max(1, containerWidth - 24)
     }
 
-    private var effectivePortraitColumnCount: Int {
+    private var effectiveGridColumnCount: Int {
         RelatedVideoPreferenceKey.effectivePortraitColumnCount(
             storedCount: storedPortraitGridColumnCount,
             defaultCount: 2,
-            containerWidth: portraitGridWidth
+            containerWidth: gridContentWidth
         )
     }
 
@@ -199,17 +201,17 @@ struct TabletRelatedSidebar: View {
                     Spacer()
                     RelatedVideoSettingsButton(
                         coverLayout: coverLayout,
-                        containerWidth: coverLayout == .hanimePortrait ? portraitGridWidth : containerWidth,
+                        containerWidth: containerWidth,
                         defaultPortraitColumnCount: 2
                     )
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
 
-                if coverLayout == .hanimePortrait {
+                if sidebarLayout == "grid" {
                     LazyVGrid(
-                        columns: RelatedVideoPreferenceKey.gridColumns(count: effectivePortraitColumnCount),
-                        spacing: 12
+                        columns: RelatedVideoPreferenceKey.gridColumns(count: effectiveGridColumnCount),
+                        spacing: RelatedVideoPreferenceKey.gridSpacing
                     ) {
                         ForEach(videos) { video in
                             NavigationLink {
@@ -218,7 +220,7 @@ struct TabletRelatedSidebar: View {
                                 RelatedVideoCard(
                                     video: video,
                                     showPlaying: false,
-                                    coverLayout: .hanimePortrait,
+                                    coverLayout: coverLayout,
                                     expandsToFillWidth: true
                                 )
                             }
@@ -234,13 +236,14 @@ struct TabletRelatedSidebar: View {
                             } label: {
                                 TabletRelatedVideoRow(
                                     video: video,
-                                    thumbnailWidth: effectiveLandscapeThumbnailWidth
+                                    thumbnailWidth: effectiveListThumbnailWidth,
+                                    coverLayout: coverLayout
                                 )
                             }
                             .buttonStyle(.plain)
 
                             Divider()
-                                .padding(.leading, effectiveLandscapeThumbnailWidth + 28)
+                                .padding(.leading, effectiveListThumbnailWidth + 28)
                         }
                     }
                 }
@@ -263,11 +266,18 @@ struct TabletRelatedVideoRow: View {
     let video: VideoRelatedRow
     let showPlaying: Bool
     let thumbnailWidth: CGFloat
+    let coverLayout: VideoCoverLayout
 
-    init(video: VideoRelatedRow, showPlaying: Bool = false, thumbnailWidth: CGFloat = 128) {
+    init(
+        video: VideoRelatedRow,
+        showPlaying: Bool = false,
+        thumbnailWidth: CGFloat = 128,
+        coverLayout: VideoCoverLayout = .landscape
+    ) {
         self.video = video
         self.showPlaying = showPlaying
         self.thumbnailWidth = thumbnailWidth
+        self.coverLayout = coverLayout
     }
 
     var body: some View {
@@ -276,10 +286,10 @@ struct TabletRelatedVideoRow: View {
                 urlString: video.coverUrl,
                 resizeWidth: VideoCoverSizing.imageResizeWidth(
                     coverWidth: thumbnailWidth,
-                    ratio: VideoCoverLayout.landscape.aspectRatio,
+                    ratio: coverLayout.aspectRatio,
                     originalRatio: VideoCoverLayout.landscape.aspectRatio
                 ),
-                layout: .landscape,
+                layout: coverLayout,
                 cornerRadius: 8
             ) {
                 VStack {
@@ -334,7 +344,9 @@ struct TabletRelatedVideoRow: View {
 private enum RelatedVideoPreferenceKey {
     static let landscapeThumbnailWidth = "video_detail_related_landscape_thumbnail_width"
     static let portraitGridColumnCount = "video_detail_related_portrait_grid_column_count"
+    static let sidebarLayout = "video_detail_related_sidebar_layout"
     static let defaultLandscapeThumbnailWidth = 128.0
+    static let defaultSidebarLayout = "list"
     static let automaticGridColumnCount = 0
     static let minimumThumbnailWidth: CGFloat = 72
     static let maximumThumbnailWidth: CGFloat = CGFloat(VideoCoverSizing.listCoverWidthRange.upperBound)
@@ -356,9 +368,10 @@ private enum RelatedVideoPreferenceKey {
     static func effectiveLandscapeThumbnailWidth(
         storedWidth: Double,
         containerWidth: CGFloat,
-        minimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
+        minimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth,
+        coverLayout: VideoCoverLayout = .landscape
     ) -> CGFloat {
-        VideoCoverSizing.effectiveListCoverWidth(
+        let rowWidth = VideoCoverSizing.effectiveListCoverWidth(
             storedWidth: preferredLandscapeThumbnailWidth(storedWidth),
             containerWidth: containerWidth,
             horizontalInsets: 32,
@@ -366,6 +379,7 @@ private enum RelatedVideoPreferenceKey {
             spacing: VideoCoverSizing.listRowSpacing * 2,
             minimumWidth: minimumThumbnailWidth
         )
+        return VideoCoverSizing.heightLimitedListCoverWidth(rowWidth, aspectRatio: coverLayout.aspectRatio)
     }
 
     static func effectivePortraitColumnCount(
@@ -448,6 +462,8 @@ private struct RelatedVideoSettingsSheet: View {
     private var storedLandscapeThumbnailWidth = RelatedVideoPreferenceKey.defaultLandscapeThumbnailWidth
     @AppStorage(RelatedVideoPreferenceKey.portraitGridColumnCount)
     private var storedPortraitGridColumnCount = RelatedVideoPreferenceKey.automaticGridColumnCount
+    @AppStorage(RelatedVideoPreferenceKey.sidebarLayout)
+    private var sidebarLayout = RelatedVideoPreferenceKey.defaultSidebarLayout
 
     private var thumbnailWidthRange: ClosedRange<Double> {
         RelatedVideoPreferenceKey.thumbnailWidthRange(containerWidth: containerWidth)
@@ -457,7 +473,8 @@ private struct RelatedVideoSettingsSheet: View {
         RelatedVideoPreferenceKey.effectiveLandscapeThumbnailWidth(
             storedWidth: storedLandscapeThumbnailWidth,
             containerWidth: containerWidth,
-            minimumTextWidth: listMinimumTextWidth
+            minimumTextWidth: listMinimumTextWidth,
+            coverLayout: coverLayout
         )
     }
 
@@ -465,27 +482,32 @@ private struct RelatedVideoSettingsSheet: View {
         RelatedVideoPreferenceKey.preferredLandscapeThumbnailWidth(storedLandscapeThumbnailWidth)
     }
 
-    private var selectedPortraitColumnCount: Int {
+    private var selectedGridColumnCount: Int {
         storedPortraitGridColumnCount == RelatedVideoPreferenceKey.automaticGridColumnCount
             ? defaultPortraitColumnCount
             : min(RelatedVideoPreferenceKey.maximumPortraitColumnCount, max(1, storedPortraitGridColumnCount))
     }
 
-    private var effectivePortraitColumnCount: Int {
+    private var gridContentWidth: CGFloat {
+        guard containerWidth.isFinite, containerWidth > 0 else { return 0 }
+        return max(1, containerWidth - 24)
+    }
+
+    private var effectiveGridColumnCount: Int {
         RelatedVideoPreferenceKey.effectivePortraitColumnCount(
             storedCount: storedPortraitGridColumnCount,
             defaultCount: defaultPortraitColumnCount,
-            containerWidth: containerWidth
+            containerWidth: gridContentWidth
         )
     }
 
-    private var portraitColumnCountBinding: Binding<Double> {
+    private var gridColumnCountBinding: Binding<Int> {
         Binding(
-            get: { Double(selectedPortraitColumnCount) },
+            get: { selectedGridColumnCount },
             set: {
                 storedPortraitGridColumnCount = min(
                     RelatedVideoPreferenceKey.maximumPortraitColumnCount,
-                    max(1, Int($0.rounded()))
+                    max(1, $0)
                 )
             }
         )
@@ -493,71 +515,51 @@ private struct RelatedVideoSettingsSheet: View {
 
     var body: some View {
         Form {
-            if coverLayout == .landscape {
-                Section {
-                    HStack {
-                        Text("缩略图宽度")
-                        Spacer()
-                        Text("设定 \(Int(preferredThumbnailWidth.rounded())) pt · 当前 \(Int(effectiveThumbnailWidth.rounded())) pt")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+            Section {
+                Picker("显示方式", selection: $sidebarLayout) {
+                    Text("列表").tag("list")
+                    Text("网格").tag("grid")
+                }
+                .pickerStyle(.segmented)
+            }
 
-                    if thumbnailWidthRange.lowerBound < thumbnailWidthRange.upperBound {
-                        Slider(value: thumbnailWidthBinding, in: thumbnailWidthRange, step: 1) {
-                            Text("缩略图宽度")
-                        } minimumValueLabel: {
-                            Text("\(Int(thumbnailWidthRange.lowerBound.rounded()))")
-                                .font(.caption)
-                        } maximumValueLabel: {
-                            Text("\(Int(thumbnailWidthRange.upperBound.rounded()))")
-                                .font(.caption)
-                        }
-                        .accessibilityValue(Text("设定 \(Int(preferredThumbnailWidth.rounded())) pt · 当前 \(Int(effectiveThumbnailWidth.rounded())) pt"))
-                    }
+            if sidebarLayout == "list" {
+                Section {
+                    ListCoverWidthControl(
+                        title: "缩略图宽度",
+                        value: thumbnailWidthBinding,
+                        effectiveWidth: effectiveThumbnailWidth,
+                        range: thumbnailWidthRange,
+                        step: 1
+                    )
                 } footer: {
-                    Text("横版影片继续以列表显示；行高会随封面和文字内容自然变化。窗口空间不足时只临时限幅，不会覆盖已保存偏好。")
+                    Text("封面保持原比例；窗口空间不足或行高过大时临时缩小显示，不会改写偏好。")
                 }
             } else {
                 Section {
-                    HStack {
-                        Text("网格列数")
-                        Spacer()
-                        Text(
-                            effectivePortraitColumnCount == selectedPortraitColumnCount
-                                ? "\(selectedPortraitColumnCount) 列"
-                                : "\(selectedPortraitColumnCount) 列（当前 \(effectivePortraitColumnCount) 列）"
-                        )
+                    Stepper(value: gridColumnCountBinding, in: 1...RelatedVideoPreferenceKey.maximumPortraitColumnCount) {
+                        HStack {
+                            Text("网格列数")
+                            Spacer()
+                            Text(
+                                effectiveGridColumnCount == selectedGridColumnCount
+                                    ? "\(selectedGridColumnCount) 列"
+                                    : "\(selectedGridColumnCount) 列（当前 \(effectiveGridColumnCount) 列）"
+                            )
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        }
                     }
-
-                    Slider(
-                        value: portraitColumnCountBinding,
-                        in: 1...Double(RelatedVideoPreferenceKey.maximumPortraitColumnCount),
-                        step: 1
-                    ) {
-                        Text("网格列数")
-                    } minimumValueLabel: {
-                        Text("1")
-                    } maximumValueLabel: {
-                        Text("\(RelatedVideoPreferenceKey.maximumPortraitColumnCount)")
-                    }
-                    .accessibilityValue(
-                        Text("设置 \(selectedPortraitColumnCount) 列，当前 \(effectivePortraitColumnCount) 列")
-                    )
                 } footer: {
-                    Text("竖版影片继续以网格显示；窄屏会按可用宽度限制列数。")
+                    Text("列数按当前窗口宽度适配，窄屏会自动减少列数。")
                 }
             }
 
             Section {
                 Button("恢复默认") {
-                    if coverLayout == .landscape {
-                        storedLandscapeThumbnailWidth = RelatedVideoPreferenceKey.defaultLandscapeThumbnailWidth
-                    } else {
-                        storedPortraitGridColumnCount = RelatedVideoPreferenceKey.automaticGridColumnCount
-                    }
+                    sidebarLayout = RelatedVideoPreferenceKey.defaultSidebarLayout
+                    storedLandscapeThumbnailWidth = RelatedVideoPreferenceKey.defaultLandscapeThumbnailWidth
+                    storedPortraitGridColumnCount = RelatedVideoPreferenceKey.automaticGridColumnCount
                 }
             } footer: {
                 Text("此设置只影响播放页的相关影片。")

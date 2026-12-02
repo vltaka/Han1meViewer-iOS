@@ -276,17 +276,12 @@ struct OnlineWatchHistoryView: View {
                     }
                 } else {
                     Section {
-                        HStack {
-                            Text("封面大小")
-                            Spacer()
-                            Text(verbatim: "\(Int(preferredListCoverWidth.rounded())) / \(Int(effectiveListCoverWidth(containerWidth).rounded())) pt")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Slider(value: listCoverWidthBinding, in: VideoCoverSizing.listCoverWidthRange, step: 4) {
-                            Text("封面大小")
-                        }
-                        .accessibilityLabel(Text("封面大小"))
+                        ListCoverWidthControl(
+                            title: "封面大小",
+                            value: listCoverWidthBinding,
+                            effectiveWidth: effectiveListCoverWidth(containerWidth),
+                            step: 4
+                        )
                     } footer: {
                         Text("窗口限幅只影响当前显示，不会修改已保存的偏好。")
                     }

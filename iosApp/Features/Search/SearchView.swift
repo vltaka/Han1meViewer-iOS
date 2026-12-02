@@ -364,7 +364,6 @@ struct SearchView: View {
     }
 
     private func displaySettings(containerWidth: CGFloat) -> some View {
-        let widthRange = VideoCoverSizing.listCoverWidthRange
         return CompatibleNavigationStack {
             Form {
                 Section {
@@ -393,20 +392,12 @@ struct SearchView: View {
                     }
                 } else {
                     Section {
-                        HStack {
-                            Text("封面大小")
-                            Spacer()
-                            Text(verbatim: "设定 \(Int(preferredListCoverWidth.rounded())) pt · 当前 \(Int(listCoverWidth(containerWidth: containerWidth).rounded())) pt")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Slider(
+                        ListCoverWidthControl(
+                            title: "封面大小",
                             value: listCoverWidthBinding,
-                            in: widthRange,
+                            effectiveWidth: listCoverWidth(containerWidth: containerWidth),
                             step: 1
-                        ) {
-                            Text("封面大小")
-                        }
+                        )
                     } footer: {
                         Text("封面和行高同步调整，图片保持原比例；当前窗口空间不足时只临时缩小显示，不会改写偏好。")
                     }

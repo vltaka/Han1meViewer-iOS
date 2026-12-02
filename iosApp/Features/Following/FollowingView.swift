@@ -132,20 +132,12 @@ struct FollowingView: View {
                 }
             }
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("列表封面大小")
-                        Spacer()
-                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(coverWidth.rounded())) pt")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: Binding(
-                        get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
-                        set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
-                    ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
-                    .accessibilityLabel("列表封面大小")
-                }
+                ListCoverWidthControl(
+                    title: "列表封面大小",
+                    value: $listCoverWidth,
+                    effectiveWidth: coverWidth,
+                    step: 4
+                )
                 .padding(.vertical, 4)
                 if snapshot.videos.isEmpty {
                     emptyUpdates

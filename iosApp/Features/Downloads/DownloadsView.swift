@@ -157,12 +157,12 @@ struct DownloadsView: View {
                             set: { gridColumnCount = $0 }
                         ), in: 1...maximumColumns(containerWidth))
                     } else {
-                        Text("设定 \(Int(VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth).rounded())) pt · 当前 \(Int(effectiveListWidth(containerWidth).rounded())) pt")
-                        Slider(value: Binding(
-                            get: { VideoCoverSizing.normalizedPreferredListCoverWidth(listCoverWidth) },
-                            set: { listCoverWidth = VideoCoverSizing.normalizedPreferredListCoverWidth($0) }
-                        ), in: VideoCoverSizing.listCoverWidthRange, step: 4)
-                        .accessibilityLabel("列表封面大小")
+                        ListCoverWidthControl(
+                            title: "列表封面大小",
+                            value: $listCoverWidth,
+                            effectiveWidth: effectiveListWidth(containerWidth),
+                            step: 4
+                        )
                     }
                 } footer: {
                     Text("设置自动保存，仅影响下载页面。网格中长按卡片可删除下载。")

@@ -76,8 +76,9 @@ enum VideoCoverSizing {
     static let gridSpacing: CGFloat = 12
     /// User preference range for list covers. The rendered width is separately
     /// clamped to the current row so split-view changes never rewrite this value.
-    static let listCoverWidthRange: ClosedRange<Double> = 64...480
+    static let listCoverWidthRange: ClosedRange<Double> = 64...640
     static let defaultListCoverWidth: Double = 96
+    static let relatedListMaximumCoverHeight: CGFloat = 360
     static let listRowSpacing: CGFloat = 12
     static let listMinimumTextWidth: CGFloat = 144
 
@@ -142,6 +143,19 @@ enum VideoCoverSizing {
             spacing: spacing
         )
         return min(maximum, preferred)
+    }
+
+    /// Keep a related-video list row from becoming unreasonably tall when its
+    /// cover is portrait. The stored preference remains untouched.
+    static func heightLimitedListCoverWidth(
+        _ width: CGFloat,
+        aspectRatio: CGFloat,
+        maximumHeight: CGFloat = relatedListMaximumCoverHeight
+    ) -> CGFloat {
+        let safeWidth = width.isFinite && width > 0 ? width : 1
+        let safeRatio = aspectRatio.isFinite && aspectRatio > 0 ? aspectRatio : 16.0 / 9.0
+        let safeHeight = maximumHeight.isFinite && maximumHeight > 0 ? maximumHeight : relatedListMaximumCoverHeight
+        return min(safeWidth, safeRatio * safeHeight)
     }
 
     static func isCustomized(_ value: Double) -> Bool {
@@ -296,5 +310,56 @@ extension View {
                     Color.clear.preference(key: ListCoverRowWidthPreferenceKey.self, value: proxy.size.width)
                 }
             }
+    }
+}
+
+/// Consistent list-cover preference control: the selected preference is shown
+/// at the leading edge, the safe preference ceiling at the trailing edge, and
+/// a separate note appears only when the current layout must shrink the cover.
+struct ListCoverWidthControl: View {
+    let title: LocalizedStringKey
+    @Binding var value: Double
+    let effectiveWidth: CGFloat
+    var range: ClosedRange<Double> = VideoCoverSizing.listCoverWidthRange
+    var step: Double = 4
+
+    private var preferredWidth: Double {
+        VideoCoverSizing.normalizedPreferredListCoverWidth(value, minimumWidth: CGFloat(range.lowerBound))
+    }
+
+    private var clampedWidth: CGFloat {
+        min(CGFloat(preferredWidth), max(1, effectiveWidth.isFinite ? effectiveWidth : CGFloat(preferredWidth)))
+    }
+
+    private var isClampedForLayout: Bool {
+        Int(clampedWidth.rounded()) < Int(preferredWidth.rounded())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            HStack {
+                Text("当前 \(Int(preferredWidth.rounded())) pt")
+                Spacer()
+                Text("最大 \(Int(range.upperBound.rounded())) pt")
+            }
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+
+            Slider(value: Binding(
+                get: { preferredWidth },
+                set: { value = VideoCoverSizing.normalizedPreferredListCoverWidth($0, minimumWidth: CGFloat(range.lowerBound)) }
+            ), in: range, step: step) {
+                Text(title)
+            }
+            .accessibilityValue(Text("当前 \(Int(preferredWidth.rounded())) pt；最大 \(Int(range.upperBound.rounded())) pt"))
+
+            if isClampedForLayout {
+                Text("当前显示 \(Int(clampedWidth.rounded())) pt（受空间限制）")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
     }
 }
