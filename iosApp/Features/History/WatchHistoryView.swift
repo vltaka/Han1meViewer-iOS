@@ -127,6 +127,15 @@ struct WatchHistoryView: View {
         min(maximumColumns(width), max(1, gridColumnCount))
     }
 
+    private func maximumListWidth(_ width: CGFloat) -> CGFloat {
+        VideoCoverSizing.maximumEffectiveListCoverWidth(
+            containerWidth: width,
+            measuredRowWidth: listRowContentWidth,
+            horizontalInsets: 84,
+            minimumTextWidth: listMinimumTextWidth
+        )
+    }
+
     private func effectiveListWidth(_ width: CGFloat) -> CGFloat {
         VideoCoverSizing.effectiveListCoverWidth(
             storedWidth: listCoverWidth,
@@ -156,6 +165,7 @@ struct WatchHistoryView: View {
                             title: "列表封面大小",
                             value: $listCoverWidth,
                             effectiveWidth: effectiveListWidth(containerWidth),
+                            maximumWidth: maximumListWidth(containerWidth),
                             step: 4
                         )
                     }
