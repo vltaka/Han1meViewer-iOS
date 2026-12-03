@@ -39,6 +39,8 @@ struct SettingsView: View {
     @State private var autoPlayOnEnter: Bool
     @State private var autoLowerQuality: Bool
     @State private var tapProgressBarToSeek: Bool
+    @AppStorage("player_lock_position") private var playerLockPosition = KSPlayerLockPosition.bottomLeft.rawValue
+    @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
     @State private var doubleTapSeeking: Bool
     @State private var doubleTapSeekSeconds: Int
     @State private var reverseDoubleTapSeeking: Bool
@@ -266,6 +268,20 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            Picker("播放锁定键位置", selection: $playerLockPosition) {
+                ForEach(KSPlayerLockPosition.allCases) { position in
+                    Text(position.title).tag(position.rawValue)
+                }
+            }
+            Text("锁定和解锁按钮保持在同一位置。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle("显示中央快进快退按钮", isOn: $showsSkipButtons)
+            Text("在播放键两侧显示，使用下方的快进快退秒数；暂停时跳转会保持暂停。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             Toggle("双击快进快退", isOn: $doubleTapSeeking)
                 .onValueChange(of: doubleTapSeeking) { newValue in
                     environment.preferences().doubleTapSeeking.set(value: newValue)
@@ -282,7 +298,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .disabled(!doubleTapSeeking)
+            .disabled(!doubleTapSeeking && !showsSkipButtons)
             .onValueChange(of: doubleTapSeekSeconds) { newValue in
                 environment.preferences().doubleTapSeekSeconds.set(value: Int32(newValue))
             }

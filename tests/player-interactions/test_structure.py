@@ -14,11 +14,11 @@ class PlayerInteractionContracts(unittest.TestCase):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         view = source("iosApp/Player/KSPlayerView.swift")
         self.assertIn("@Binding var isPlaybackLocked: Bool", controls)
-        self.assertIn('systemImage: isPlaybackLocked ? "lock.fill" : "lock.open"', controls)
+        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked)", controls)
+        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: true)", view)
         self.assertIn('Image(systemName: isPlaying ? "pause.fill" : "play.fill")', controls)
         self.assertIn(".allowsHitTesting(!isPlaybackLocked)", view)
-        self.assertIn("if showsControls && !isPlaybackLocked", view)
-        self.assertIn('KSPlayerIconButton(systemImage: "lock.fill", label: "解锁播放控制")', view)
+        self.assertIn("if showsControls && !isPlaybackLocked && !showsEpisodes", view)
         menu = controls[controls.index("private struct KSPlayerAnchoredMenuButton:"):]
         self.assertIn(".overlay(alignment: .bottomTrailing)", menu)
         self.assertIn(".padding(.bottom, 50)", menu)
@@ -47,9 +47,16 @@ class PlayerInteractionContracts(unittest.TestCase):
 
     def test_transparent_center_button_retains_the_whole_touch_target(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
-        center = controls[controls.index('Image(systemName: isPlaying ?'):controls.index("private var topBar:")]
+        center = controls[controls.index("private var centerControls:"):controls.index("private func skipButton(")]
         self.assertIn(".frame(width: 56, height: 56)\n                    .contentShape(Rectangle())", center)
-        self.assertIn("onTogglePlayPause()", controls)
+        self.assertIn("onTogglePlayPause()", center)
+
+    def test_old_source_progress_and_finish_callbacks_are_ignored(self):
+        view = source("iosApp/Player/KSPlayerView.swift")
+        callbacks = view[view.index(".onPlay { current, total in"):view.index(".onStateChanged { layer, state in")]
+        self.assertEqual(callbacks.count("guard URL(string: activeSource?.url ?? \"\") == url else { return }"), 2)
+        self.assertIn("handlePlaybackProgress(current: current, total: total)", callbacks)
+        self.assertIn("handlePlaybackFinished(error: error)", callbacks)
 
     def test_live_toggle_uses_manual_intent_and_cleans_up_deferred_startup(self):
         view = source("iosApp/Player/KSPlayerView.swift")

@@ -39,12 +39,20 @@ struct KSPlayerView: View {
     /// orientation lock (a portrait video locked to landscape would render
     /// as a tall letterbox between black bars).
     let onNaturalSize: (CGSize) -> Void
+    let onSelectEpisode: (String) -> Void
+    let onFlushProgress: () -> Void
 
     @StateObject private var coordinator = KSVideoPlayer.Coordinator()
     @StateObject private var playbackState = KSPlayerPlaybackStateCoordinator()
     @State private var showsControls = true
     @State private var isPlaybackLocked = false
     @State private var activeControlMenu: String?
+    @State private var showsEpisodes = false
+    @State private var displayMode: KSPlayerDisplayMode = .fit
+    @AppStorage("player_lock_position") private var storedLockPosition = KSPlayerLockPosition.bottomLeft.rawValue
+    @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
+    @StateObject private var frameCapture = KSPlayerFrameCapture()
+    @StateObject private var videoHealthMonitor = KSPlayerVideoHealthMonitor()
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var isBoosted = false
     @State private var savedPlaybackRate: Float = 1.0
@@ -142,7 +150,9 @@ struct KSPlayerView: View {
         onPlaybackEnded: @escaping () -> Void = {},
         onControlsVisibilityChanged: @escaping (Bool) -> Void = { _ in },
         onBack: @escaping () -> Void = {},
-        onNaturalSize: @escaping (CGSize) -> Void = { _ in }
+        onNaturalSize: @escaping (CGSize) -> Void = { _ in },
+        onSelectEpisode: @escaping (String) -> Void = { _ in },
+        onFlushProgress: @escaping () -> Void = {}
     ) {
         self.snapshot = snapshot
         self._isFullscreen = isFullscreen
@@ -151,6 +161,8 @@ struct KSPlayerView: View {
         self.onControlsVisibilityChanged = onControlsVisibilityChanged
         self.onBack = onBack
         self.onNaturalSize = onNaturalSize
+        self.onSelectEpisode = onSelectEpisode
+        self.onFlushProgress = onFlushProgress
     }
 
     var body: some View {
@@ -188,17 +200,21 @@ struct KSPlayerView: View {
         // no branching, so view identity is preserved.
         ZStack {
             GeometryReader { proxy in
+                let videoFrame = displayMode.frame(width: Double(proxy.size.width), height: Double(proxy.size.height))
                 KSVideoPlayer(coordinator: coordinator, url: url, options: options)
                     .onPlay { current, total in
+                        guard URL(string: activeSource?.url ?? "") == url else { return }
                         handlePlaybackProgress(current: current, total: total)
                     }
                     .onFinish { _, error in
+                        guard URL(string: activeSource?.url ?? "") == url else { return }
                         handlePlaybackFinished(error: error)
                     }
                     .onStateChanged { layer, state in
                         handlePlayerState(layer: layer, state: state, url: url)
                     }
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .frame(width: CGFloat(videoFrame.width), height: CGFloat(videoFrame.height))
+                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                     // Attach gestures to the video layer, NOT to the outer ZStack.
                     // Otherwise outer .onTapGesture(count: 1) raced with Buttons /
                     // Menu inside controlsOverlay — tapping the "1x" rate menu was
@@ -220,7 +236,7 @@ struct KSPlayerView: View {
                     .allowsHitTesting(!isPlaybackLocked)
             }
 
-            if showsControls && !isPlaybackLocked {
+            if showsControls && !isPlaybackLocked && !showsEpisodes {
                 controlsOverlay
                     .transition(reduceMotion ? .identity : .opacity)
             }
@@ -234,6 +250,36 @@ struct KSPlayerView: View {
             // Gestures and their transient HUDs are disabled while playback is locked.
             if !isPlaybackLocked {
                 topFeedbackLayer
+            }
+
+            if videoHealthMonitor.suspectsStall && !isPlaybackLocked && !showsEpisodes {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 12) {
+                        Text("检测到视频出帧可能停滞").font(.caption)
+                        Button("恢复画面") {
+                            videoHealthMonitor.recoverDisplay(player: coordinator.playerLayer?.player)
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .ksPlayerGlassPanel(cornerRadius: 12)
+                    .padding(.bottom, 112)
+                }
+                .zIndex(4)
+            }
+
+            if showsEpisodes && !isPlaybackLocked {
+                KSPlayerEpisodesDrawer(
+                    title: snapshot.playlistName ?? "系列影片",
+                    videos: snapshot.playlistVideos,
+                    currentVideoCode: snapshot.videoCode,
+                    onSelect: selectEpisode,
+                    onDismiss: dismissEpisodes
+                )
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                .zIndex(5)
             }
 
             if case let .failed(message) = statusObserver.phase {
@@ -255,7 +301,35 @@ struct KSPlayerView: View {
                 onDiagnostics: logPlayerDiagnostics
             )
         )
+        .sheet(item: $frameCapture.frame) { captured in
+            KSPlayerFramePreview(image: captured.image)
+        }
+        .alert("截图失败", isPresented: Binding(
+            get: { frameCapture.errorMessage != nil },
+            set: { if !$0 { frameCapture.errorMessage = nil; scheduleAutoHide() } }
+        )) { Button("好") { frameCapture.errorMessage = nil; scheduleAutoHide() } }
+        message: { Text(frameCapture.errorMessage ?? "无法截取当前画面。") }
+        .onValueChange(of: frameCapture.frame != nil) { presented in
+            if !presented { scheduleAutoHide() }
+        }
+        .onValueChange(of: frameCapture.isCapturing) { capturing in
+            if !capturing { scheduleAutoHide() }
+        }
+        .onValueChange(of: displayMode) { _ in
+            applyDisplayMode()
+            videoHealthMonitor.resetGracePeriod()
+        }
+        .onValueChange(of: isFullscreen) { _ in
+            activeControlMenu = nil
+            dismissEpisodes()
+            videoHealthMonitor.resetGracePeriod()
+        }
+        .onValueChange(of: isPlaybackLocked) { locked in
+            activeControlMenu = nil
+            if locked { showsEpisodes = false; cancelTransientGestures() }
+        }
         .onValueChange(of: playbackState.isPlaying) { isPlaying in
+            if !isPlaying { onFlushProgress() }
             if !isPlaying && !isPlaybackLocked {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                     showsControls = true
@@ -276,7 +350,10 @@ struct KSPlayerView: View {
             pendingSeekTimeoutTask?.cancel()
             pendingSeekTimeoutTask = nil
         }
-        if !isSliderEditing && !staleProgress {
+        // Hidden controls do not need ten whole-view refreshes per second.
+        if showsControls && !isPlaybackLocked && !showsEpisodes,
+           !isSliderEditing && !staleProgress,
+           abs(sliderValue - boundedCurrent) >= 0.25 {
             sliderValue = boundedCurrent
         }
         statusObserver.updateProgress(
@@ -306,6 +383,7 @@ struct KSPlayerView: View {
            Date().timeIntervalSince(lastSeekCommitAt) < 0.18 {
             return
         }
+        videoHealthMonitor.resetGracePeriod()
         lastSeekCommitTarget = target
         lastSeekCommitAt = Date()
         pendingSeekTimeoutTask?.cancel()
@@ -327,9 +405,11 @@ struct KSPlayerView: View {
     }
 
     private func handlePlayerState(layer: KSPlayerLayer, state: KSPlayerState, url: URL) {
+        guard URL(string: activeSource?.url ?? "") == url else { return }
+        applyDisplayMode(to: layer.player)
         if rendererDiagnosticBudget > 0 {
             rendererDiagnosticBudget -= 1
-            logPlayerDiagnostics("state-\(state)")
+            logPlayerDiagnostics("state state=\(state)")
         }
         statusObserver.handleKSPlayerState(state)
         playbackState.handleState(
@@ -457,6 +537,10 @@ struct KSPlayerView: View {
     }
 
     private func handlePlayerDisappear() {
+        onFlushProgress()
+        videoHealthMonitor.stop()
+        frameCapture.cancel()
+        showsEpisodes = false
         isPlaybackLocked = false
         activeControlMenu = nil
         playbackState.cancelPendingPlayback()
@@ -515,8 +599,13 @@ struct KSPlayerView: View {
             SystemVolumeController.clearPendingProgrammaticWrites()
             volumeObserver.refreshOutputVolume(actual, suppressChangesFor: 0.35)
             isVolumeNormalizationActive = true
+            startSpeedSampling()
             if showsControls { scheduleAutoHide() }
         } else {
+            onFlushProgress()
+            speedSampleTask?.cancel()
+            speedSampleTask = nil
+            videoHealthMonitor.stop()
             isVolumeNormalizationActive = false
             volumeStepNormalizer.reset(to: SystemVolumeController.currentVolume())
             SystemVolumeController.clearPendingProgrammaticWrites()
@@ -705,6 +794,11 @@ struct KSPlayerView: View {
                 currentSpeedText = networkSpeedSampler.sample(
                     player: coordinator.playerLayer?.player
                 )
+                videoHealthMonitor.sample(
+                    player: coordinator.playerLayer?.player,
+                    isPlaying: playbackState.isPlaying,
+                    isWaiting: statusObserver.isWaitingForPlayback
+                )
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
@@ -724,8 +818,18 @@ struct KSPlayerView: View {
             bufferedFraction: statusObserver.bufferedFraction,
             allowsTapSeeking: tapProgressBarToSeek,
             savedPlaybackRate: $savedPlaybackRate,
+            displayMode: $displayMode,
+            lockPosition: lockPosition,
+            showsSkipButtons: showsSkipButtons,
+            seekSeconds: max(5, min(doubleTapSeekSeconds, 60)),
+            speedText: currentSpeedText,
+            isCapturing: frameCapture.isCapturing,
+            hasEpisodes: !snapshot.playlistVideos.isEmpty,
             onBack: onBack,
             onTogglePlayPause: togglePlayPause,
+            onSkip: skipPlayback,
+            onCapture: captureFrame,
+            onOpenEpisodes: openEpisodes,
             onSelectSource: {
                 switchPlaybackSource(to: $0, automatically: false)
                 scheduleAutoHide()
@@ -737,24 +841,61 @@ struct KSPlayerView: View {
         )
     }
 
+    private var lockPosition: KSPlayerLockPosition {
+        KSPlayerLockPosition(rawValue: storedLockPosition) ?? .bottomLeft
+    }
+
     private var playbackUnlockOverlay: some View {
-        VStack {
-            Spacer(minLength: 0)
-            HStack {
-                KSPlayerIconButton(systemImage: "lock.fill", label: "解锁播放控制") {
-                    isPlaybackLocked = false
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                        showsControls = true
-                    }
-                    onControlsVisibilityChanged(true)
-                    scheduleAutoHide()
-                }
-                Spacer(minLength: 0)
-            }
+        KSPlayerPositionedLockButton(position: lockPosition, isLocked: true) {
+            isPlaybackLocked = false
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { showsControls = true }
+            onControlsVisibilityChanged(true)
+            scheduleAutoHide()
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func applyDisplayMode(to player: MediaPlayerProtocol? = nil) {
+        let target = player ?? coordinator.playerLayer?.player
+        switch displayMode {
+        case .fit: target?.contentMode = .scaleAspectFit
+        case .fill: target?.contentMode = .scaleAspectFill
+        default: target?.contentMode = .scaleToFill
+        }
+    }
+
+    private func skipPlayback(_ delta: TimeInterval) {
+        guard !isPlaybackLocked else { return }
+        let current = pendingSeek.target ?? coordinator.playerLayer?.player.currentPlaybackTime ?? sliderValue
+        commitSeek(to: current + delta)
+    }
+
+    private func captureFrame() {
+        activeControlMenu = nil
+        showsEpisodes = false
+        hideControlsTask?.cancel()
+        frameCapture.capture(player: coordinator.playerLayer?.player)
+    }
+
+    private func openEpisodes() {
+        guard !snapshot.playlistVideos.isEmpty, !isPlaybackLocked else { return }
+        activeControlMenu = nil
+        cancelTransientGestures()
+        hideControlsTask?.cancel()
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.9)) { showsEpisodes = true }
+    }
+
+    private func dismissEpisodes() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.9)) { showsEpisodes = false }
+        scheduleAutoHide()
+    }
+
+    private func selectEpisode(_ videoCode: String) {
+        guard videoCode != snapshot.videoCode else { dismissEpisodes(); return }
+        onFlushProgress()
+        frameCapture.cancel()
+        playbackState.requestPlayback(false, layer: coordinator.playerLayer)
+        dismissEpisodes()
+        onSelectEpisode(videoCode)
     }
 
     private var boostHint: some View {
@@ -785,10 +926,10 @@ struct KSPlayerView: View {
 
     private func switchPlaybackSource(to source: VideoPlaybackSourceRow, automatically: Bool) {
         guard activeSource?.id != source.id else { return }
-        let current = max(
-            coordinator.playerLayer?.player.currentPlaybackTime ?? 0,
-            sliderValue
-        )
+        let reported = pendingSeek.target ?? coordinator.playerLayer?.player.currentPlaybackTime ?? sliderValue
+        let current = reported.isFinite ? max(0, reported) : 0
+        videoHealthMonitor.stop()
+        frameCapture.cancel()
         playbackResumeSeconds = current
         shouldAutoPlayCurrentSource = playbackState.isPlaying
         savedPlaybackRate = coordinator.playbackRate
@@ -813,7 +954,10 @@ struct KSPlayerView: View {
     private func retryPlayback() {
         guard let source = activeSource, let url = URL(string: source.url),
               let layer = coordinator.playerLayer else { return }
-        let current = max(layer.player.currentPlaybackTime, sliderValue)
+        let reported = pendingSeek.target ?? layer.player.currentPlaybackTime
+        let current = reported.isFinite ? max(0, reported) : 0
+        videoHealthMonitor.stop()
+        frameCapture.cancel()
         playbackResumeSeconds = current
         shouldAutoPlayCurrentSource = true
         savedPlaybackRate = coordinator.playbackRate
@@ -1025,6 +1169,10 @@ struct KSPlayerView: View {
                 playbackActionFeedback = nil
             }
         }
+        if wasPlaying {
+            if let current = coordinator.playerLayer?.player.currentPlaybackTime, current.isFinite { onProgress(current) }
+            onFlushProgress()
+        }
         statusObserver.setPlaybackRequested(!wasPlaying)
         playbackState.requestPlayback(!wasPlaying, layer: coordinator.playerLayer)
     }
@@ -1055,11 +1203,15 @@ struct KSPlayerView: View {
         hideControlsTask?.cancel()
         hideControlsTask = nil
         guard showsControls, playbackState.isPlaying, !isPlaybackLocked,
-              !isSliderEditing, activeControlMenu == nil else { return }
+              !isSliderEditing, activeControlMenu == nil,
+              !showsEpisodes, !frameCapture.isCapturing, frameCapture.frame == nil,
+              frameCapture.errorMessage == nil else { return }
         hideControlsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 4_500_000_000)
             guard !Task.isCancelled, playbackState.isPlaying, !isPlaybackLocked,
-                  !isSliderEditing, activeControlMenu == nil else { return }
+                  !isSliderEditing, activeControlMenu == nil,
+              !showsEpisodes, !frameCapture.isCapturing, frameCapture.frame == nil,
+              frameCapture.errorMessage == nil else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                 showsControls = false
             }

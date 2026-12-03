@@ -181,6 +181,7 @@ jobs:
           python3 -m unittest discover -s tests/player-interactions -p 'test_*.py' -v
           swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
             iosApp/Player/KSPlayerInteractionSupport.swift \
+            iosApp/Player/KSPlayerPresentationSupport.swift \
             tests/player-interactions/main.swift \
             -o "$RUNNER_TEMP/verify-player-interactions"
           "$RUNNER_TEMP/verify-player-interactions"

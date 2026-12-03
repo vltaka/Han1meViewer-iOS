@@ -15,8 +15,18 @@ struct KSPlayerControlsOverlay: View {
     let bufferedFraction: Double
     let allowsTapSeeking: Bool
     @Binding var savedPlaybackRate: Float
+    @Binding var displayMode: KSPlayerDisplayMode
+    let lockPosition: KSPlayerLockPosition
+    let showsSkipButtons: Bool
+    let seekSeconds: Int
+    let speedText: String?
+    let isCapturing: Bool
+    let hasEpisodes: Bool
     let onBack: () -> Void
     let onTogglePlayPause: () -> Void
+    let onSkip: (TimeInterval) -> Void
+    let onCapture: () -> Void
+    let onOpenEpisodes: () -> Void
     let onSelectSource: (VideoPlaybackSourceRow) -> Void
     let onSeekCommit: (TimeInterval) -> Void
     let onCancelAutoHide: () -> Void
@@ -25,26 +35,45 @@ struct KSPlayerControlsOverlay: View {
     @Binding var activePopupMenu: String?
 
     var body: some View {
-        ZStack {
-            if activePopupMenu != nil {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { dismissPopupMenu() }
-            }
+        GeometryReader { proxy in
+            ZStack {
+                if activePopupMenu != nil {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { dismissPopupMenu() }
+                }
+                VStack(spacing: 0) {
+                    VStack(spacing: 7) {
+                        if isFullscreen { KSPlayerFullscreenStatusBar(speedText: speedText) }
+                        topBar(compact: proxy.size.width < 520)
+                    }
+                    .zIndex(activePopupMenu == "display-mode" ? 6 : 1)
+                    Spacer(minLength: 12)
+                    bottomControls.zIndex(2)
+                }
+                .padding(.horizontal, max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)))
+                .padding(.top, max(12, proxy.safeAreaInsets.top))
+                .padding(.bottom, max(14, proxy.safeAreaInsets.bottom))
+                .foregroundStyle(.white)
+                .zIndex(1)
 
-            VStack(spacing: 0) {
-                topBar
-                Spacer(minLength: 12)
-                bottomControls
+                if activePopupMenu == nil {
+                    centerControls
+                    KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked) {
+                        isPlaybackLocked.toggle()
+                        if isPlaybackLocked { onCancelAutoHide() } else { onScheduleAutoHide() }
+                    }
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 14)
-            .foregroundStyle(.white)
-            .zIndex(1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: activePopupMenu)
+    }
 
+    private var centerControls: some View {
+        HStack(spacing: isFullscreen ? 36 : 24) {
+            if showsSkipButtons { skipButton(backward: true) }
             Button {
-                dismissPopupMenu()
                 onTogglePlayPause()
                 onScheduleAutoHide()
             } label: {
@@ -58,34 +87,69 @@ struct KSPlayerControlsOverlay: View {
             .buttonStyle(KSPlayerGlassButtonStyle())
             .accessibilityLabel(isPlaying ? "暂停" : "播放")
             .accessibilityHint("切换视频播放状态")
+            if showsSkipButtons { skipButton(backward: false) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(
-            reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86),
-            value: activePopupMenu
-        )
     }
 
-    private var topBar: some View {
-        HStack(spacing: 12) {
-            KSPlayerIconButton(systemImage: "chevron.left", label: isFullscreen ? "退出全屏" : "返回") {
-                dismissPopupMenu()
-                if isFullscreen {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen = false }
-                } else {
-                    onBack()
-                }
+    private func skipButton(backward: Bool) -> some View {
+        Button {
+            onSkip(TimeInterval(backward ? -seekSeconds : seekSeconds))
+            onScheduleAutoHide()
+        } label: {
+            VStack(spacing: 1) {
+                Image(systemName: backward ? "gobackward" : "goforward").font(.system(size: 22, weight: .semibold))
+                Text("\(seekSeconds) 秒").font(.system(size: 9, weight: .semibold).monospacedDigit())
             }
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
+        }
+        .buttonStyle(KSPlayerGlassButtonStyle())
+        .accessibilityLabel("\(backward ? "快退" : "快进") \(seekSeconds) 秒")
+    }
 
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .shadow(color: .black.opacity(0.85), radius: 3, x: 0, y: 1)
+    @ViewBuilder
+    private func topBar(compact: Bool) -> some View {
+        if compact {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions }
+                titleLabel.frame(maxWidth: .infinity).padding(.horizontal, 12)
+            }
+        } else {
+            ZStack {
+                titleLabel.padding(.horizontal, 154).frame(maxWidth: .infinity)
+                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions }
+            }
+        }
+    }
 
-            Spacer(minLength: 8)
+    private var titleLabel: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .shadow(color: .black.opacity(0.85), radius: 3, x: 0, y: 1)
+    }
 
+    private var backButton: some View {
+        KSPlayerIconButton(systemImage: "chevron.left", label: isFullscreen ? "退出全屏" : "返回") {
+            dismissPopupMenu()
+            if isFullscreen {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen = false }
+            } else { onBack() }
+        }
+    }
+
+    private var topActions: some View {
+        HStack(spacing: 8) {
+            KSPlayerIconButton(systemImage: "camera", label: isCapturing ? "正在截取画面" : "截取视频画面") {
+                dismissPopupMenu()
+                onCapture()
+            }
+            .disabled(isCapturing)
+            .opacity(isCapturing ? 0.5 : 1)
             KSPlayerIconButton(
                 systemImage: coordinator.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                 label: coordinator.isMuted ? "取消静音" : "静音"
@@ -93,54 +157,85 @@ struct KSPlayerControlsOverlay: View {
                 dismissPopupMenu()
                 coordinator.isMuted.toggle()
             }
+            displayModeMenu
+        }
+    }
 
-            KSPlayerIconButton(
-                systemImage: coordinator.isScaleAspectFill
-                    ? "rectangle.arrowtriangle.2.inward"
-                    : "rectangle.arrowtriangle.2.outward",
-                label: coordinator.isScaleAspectFill ? "适配" : "填充"
-            ) {
+    private var displayModeMenu: some View {
+        Button {
+            if activePopupMenu == "display-mode" {
                 dismissPopupMenu()
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                    coordinator.isScaleAspectFill.toggle()
+            } else {
+                activePopupMenu = "display-mode"
+                onCancelAutoHide()
+            }
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 25, height: 25)
+                .overlay(Circle().stroke(.white, lineWidth: 1.25))
+                .frame(width: 44, height: 44)
+                .foregroundStyle(.white)
+                .contentShape(Rectangle())
+                .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
+        }
+        .buttonStyle(KSPlayerGlassButtonStyle())
+        .accessibilityLabel("画面比例")
+        .accessibilityValue(displayMode.title)
+        .overlay(alignment: .topTrailing) {
+            if activePopupMenu == "display-mode" {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(KSPlayerDisplayMode.allCases) { mode in
+                            Button {
+                                displayMode = mode
+                                dismissPopupMenu()
+                            } label: {
+                                HStack {
+                                    Text(mode.title)
+                                    Spacer(minLength: 12)
+                                    if mode == displayMode { Image(systemName: "checkmark") }
+                                }
+                                .font(.footnote.weight(mode == displayMode ? .semibold : .regular))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 34)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(mode == displayMode ? .isSelected : [])
+                        }
+                    }
+                    .padding(6)
                 }
+                .frame(width: 162, height: isFullscreen ? 286 : 156)
+                .ksPlayerLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.top, 48)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
             }
         }
+        .zIndex(6)
     }
 
     private var bottomControls: some View {
         VStack(spacing: 7) {
             progressRow
-
             HStack(spacing: 10) {
-                KSPlayerIconButton(
-                    systemImage: isPlaybackLocked ? "lock.fill" : "lock.open",
-                    label: isPlaybackLocked ? "解锁播放控制" : "锁定播放控制"
-                ) {
-                    dismissPopupMenu()
-                    isPlaybackLocked.toggle()
-                    if isPlaybackLocked {
-                        onCancelAutoHide()
-                    } else {
-                        onScheduleAutoHide()
-                    }
-                }
-
-                Spacer(minLength: 10)
-
+                Spacer(minLength: lockPosition == .bottomLeft ? 44 : 0)
                 playbackRateMenu
                 if playbackSources.count > 1 { qualityMenu }
-
+                if hasEpisodes {
+                    KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集") {
+                        dismissPopupMenu()
+                        onOpenEpisodes()
+                    }
+                }
                 KSPlayerIconButton(
-                    systemImage: isFullscreen
-                        ? "arrow.down.right.and.arrow.up.left"
-                        : "arrow.up.left.and.arrow.down.right",
+                    systemImage: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                     label: isFullscreen ? "退出全屏" : "全屏"
                 ) {
                     dismissPopupMenu()
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                        isFullscreen.toggle()
-                    }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen.toggle() }
                     onScheduleAutoHide()
                 }
             }
@@ -149,8 +244,11 @@ struct KSPlayerControlsOverlay: View {
 
     private var progressRow: some View {
         let total = max(TimeInterval(coordinator.timemodel.totalTime), 1)
-        return HStack(spacing: 10) {
+        return HStack(alignment: .center, spacing: 10) {
             Text(KSPlayerDisplayFormatter.time(sliderValue))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
                 .frame(minWidth: 38, alignment: .leading)
             KSPlayerBufferedSlider(
                 value: $sliderValue,
@@ -172,6 +270,9 @@ struct KSPlayerControlsOverlay: View {
             .frame(maxWidth: .infinity)
             .frame(height: 28)
             Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
                 .frame(minWidth: 38, alignment: .trailing)
         }
         .font(.caption2.monospacedDigit().weight(.semibold))

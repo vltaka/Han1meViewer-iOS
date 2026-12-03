@@ -32,6 +32,7 @@ final class AVPlayerStatusObserver: ObservableObject {
     private var itemStatusObservation: NSKeyValueObservation?
     private var loadedRangesObservation: NSKeyValueObservation?
     private weak var observed: AVPlayer?
+    private var itemNotifications: [NSObjectProtocol] = []
 
     func resetForNewMedia() {
         ksState = .initialized
@@ -59,6 +60,8 @@ final class AVPlayerStatusObserver: ObservableObject {
     }
 
     func reportFailure(_ error: Error) {
+        let nsError = error as NSError
+        AppLogger.log("player item-failure domain=\(nsError.domain) code=\(nsError.code)")
         setPhase(.failed(error.localizedDescription))
     }
 
@@ -104,6 +107,7 @@ final class AVPlayerStatusObserver: ObservableObject {
     }
 
     private func attachItemObservations() {
+        removeItemNotifications()
         itemStatusObservation?.invalidate()
         loadedRangesObservation?.invalidate()
         itemStatusObservation = nil
@@ -116,21 +120,40 @@ final class AVPlayerStatusObserver: ObservableObject {
             return
         }
 
+        itemStatus = item.status
+        loadedRanges = item.loadedTimeRanges.map(\.timeRangeValue)
+        for (name, label) in [
+            (Notification.Name.AVPlayerItemPlaybackStalled, "stalled"),
+            (Notification.Name.AVPlayerItemNewErrorLogEntry, "error-log")
+        ] {
+            itemNotifications.append(NotificationCenter.default.addObserver(forName: name, object: item, queue: .main) { [weak self, weak item] _ in
+                Task { @MainActor [weak self, weak item] in
+                    guard let self, let item, self.observed?.currentItem === item else { return }
+                    let access = item.accessLog()?.events.last
+                    let error = item.errorLog()?.events.last
+                    AppLogger.log("player item-event type=\(label) time=\(item.currentTime().seconds) dropped=\(access?.numberOfDroppedVideoFrames ?? -1) stalls=\(access?.numberOfStalls ?? -1) errorCode=\(error?.errorStatusCode ?? 0)")
+                    self.recomputePhase()
+                }
+            })
+        }
+
         itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
-                self?.itemStatus = item.status
+                guard let self, self.observed?.currentItem === item else { return }
+                self.itemStatus = item.status
                 if item.status == .failed, let error = item.error {
-                    self?.reportFailure(error)
+                    self.reportFailure(error)
                 } else {
-                    self?.recomputePhase()
+                    self.recomputePhase()
                 }
             }
         }
         loadedRangesObservation = item.observe(\.loadedTimeRanges, options: [.initial, .new]) { [weak self] item, _ in
             let ranges = item.loadedTimeRanges.map(\.timeRangeValue)
             Task { @MainActor [weak self] in
-                self?.loadedRanges = ranges
-                self?.recomputeBufferedFraction(fallbackBufferedUntil: 0)
+                guard let self, self.observed?.currentItem === item else { return }
+                self.loadedRanges = ranges
+                self.recomputeBufferedFraction(fallbackBufferedUntil: 0)
             }
         }
     }
@@ -196,7 +219,13 @@ final class AVPlayerStatusObserver: ObservableObject {
         }
     }
 
+    private func removeItemNotifications() {
+        itemNotifications.forEach { NotificationCenter.default.removeObserver($0) }
+        itemNotifications.removeAll()
+    }
+
     private func invalidateAVObservations() {
+        removeItemNotifications()
         timeControlObservation?.invalidate()
         currentItemObservation?.invalidate()
         itemStatusObservation?.invalidate()
@@ -208,6 +237,7 @@ final class AVPlayerStatusObserver: ObservableObject {
     }
 
     deinit {
+        itemNotifications.forEach { NotificationCenter.default.removeObserver($0) }
         timeControlObservation?.invalidate()
         currentItemObservation?.invalidate()
         itemStatusObservation?.invalidate()

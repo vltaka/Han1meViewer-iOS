@@ -11,6 +11,7 @@ struct VideoDetailView: View {
     @State private var selectedTab = VideoPageTab.introduction
     @State private var isPlayerFullscreen = false
     @State private var pushedSeriesVideoCode: String?
+    @State private var pushedSeriesFullscreen = false
     @State private var isPushingSeriesVideo = false
     /// Natural size of the loaded video (reported by KSPlayer the first time
     /// the underlying player gets a non-zero presentation size). Used to
@@ -26,8 +27,9 @@ struct VideoDetailView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dismiss) private var dismiss
 
-    init(videoCode: String, videoFeature: VideoFeature, commentFeature: CommentFeature) {
+    init(videoCode: String, videoFeature: VideoFeature, commentFeature: CommentFeature, startsFullscreen: Bool = false) {
         self.videoCode = videoCode
+        _isPlayerFullscreen = State(initialValue: startsFullscreen)
         self.videoFeature = videoFeature
         self.commentFeature = commentFeature
         _viewModel = StateObject(wrappedValue: VideoDetailViewModel(videoFeature: videoFeature))
@@ -46,7 +48,8 @@ struct VideoDetailView: View {
                     VideoDetailView(
                         videoCode: pushedSeriesVideoCode,
                         videoFeature: videoFeature,
-                        commentFeature: commentFeature
+                        commentFeature: commentFeature,
+                        startsFullscreen: pushedSeriesFullscreen
                     )
                 }
             }
@@ -76,6 +79,7 @@ struct VideoDetailView: View {
                 viewModel.loadIfNeeded(videoCode: videoCode)
             }
             .onDisappear {
+                viewModel.flushPlaybackPosition()
                 // KSPlayer pauses itself in its own .onDisappear; the
                 // detail VM no longer owns a player.
                 if isPlayerFullscreen {
@@ -117,7 +121,8 @@ struct VideoDetailView: View {
                 }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.78), value: viewModel.actionMessage?.id)
-            .onValueChange(of: isPlayerFullscreen) { newValue in
+            .task(id: isPlayerFullscreen) {
+                let newValue = isPlayerFullscreen
                 // The fullscreen toggle button wraps `isPlayerFullscreen.toggle()`
                 // in `withAnimation(.easeInOut(duration: 0.25))` so the
                 // player frame can animate from inline 16:9 to fill-screen.
@@ -132,12 +137,12 @@ struct VideoDetailView: View {
                 // already animated to its new size by then; the subsequent
                 // orientation rotation is its own UIKit-driven animation
                 // and doesn't fight with SwiftUI.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
-                    if newValue {
-                        AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
-                    } else {
-                        AppOrientationController.shared.unlockAfterFullscreen()
-                    }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard !Task.isCancelled, isPlayerFullscreen == newValue else { return }
+                if newValue {
+                    AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
+                } else {
+                    AppOrientationController.shared.unlockAfterFullscreen()
                 }
             }
     }
@@ -260,11 +265,19 @@ struct VideoDetailView: View {
             snapshot: snapshot,
             isFullscreen: $isPlayerFullscreen,
             onProgress: { viewModel.recordPlaybackPosition(seconds: $0) },
-            onPlaybackEnded: { viewModel.recordPlaybackPosition(seconds: 0) },
+            onPlaybackEnded: { viewModel.recordPlaybackPosition(seconds: 0, force: true) },
             onBack: { dismiss() },
             onNaturalSize: { size in
                 videoNaturalSize = size
-            }
+                if isPlayerFullscreen { AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation) }
+            },
+            onSelectEpisode: { code in
+                viewModel.flushPlaybackPosition()
+                pushedSeriesFullscreen = isPlayerFullscreen
+                pushedSeriesVideoCode = code
+                isPushingSeriesVideo = true
+            },
+            onFlushProgress: viewModel.flushPlaybackPosition
         )
     }
 
@@ -303,6 +316,7 @@ struct VideoDetailView: View {
                     },
                     onShowMessage: { viewModel.showActionMessage($0) },
                     onOpenSeriesVideo: {
+                        pushedSeriesFullscreen = false
                         pushedSeriesVideoCode = $0
                         isPushingSeriesVideo = true
                     },

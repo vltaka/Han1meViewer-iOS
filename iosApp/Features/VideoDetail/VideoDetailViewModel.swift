@@ -18,7 +18,8 @@ final class VideoDetailViewModel: ObservableObject {
     private var loadedVideoCode: String?
     private var loadingVideoCode: String?
     private var loadTask: Task<Void, Never>?
-    private var lastSavedPlaybackMillis: Int64?
+    private var pendingPlaybackMillis: Int64?
+    private var progressSavePolicy = KSPlayerProgressSavePolicy()
 
     init(videoFeature: VideoFeature) {
         self.videoFeature = videoFeature
@@ -35,9 +36,11 @@ final class VideoDetailViewModel: ObservableObject {
     }
 
     func load(videoCode: String) {
+        flushPlaybackPosition()
         loadTask?.cancel()
         loadedVideoCode = nil
-        lastSavedPlaybackMillis = nil
+        pendingPlaybackMillis = nil
+        progressSavePolicy.reset()
         loadingVideoCode = videoCode
         state = .loading
         loadTask = Task { [weak self] in
@@ -46,9 +49,11 @@ final class VideoDetailViewModel: ObservableObject {
     }
 
     func refresh(videoCode: String) async {
+        flushPlaybackPosition()
         loadTask?.cancel()
         loadedVideoCode = nil
-        lastSavedPlaybackMillis = nil
+        pendingPlaybackMillis = nil
+        progressSavePolicy.reset()
         loadingVideoCode = videoCode
         await loadVideo(videoCode: videoCode)
     }
@@ -66,7 +71,8 @@ final class VideoDetailViewModel: ObservableObject {
             }
             guard !Task.isCancelled, loadingVideoCode == videoCode else { return }
             loadedVideoCode = videoCode
-            lastSavedPlaybackMillis = snapshot.playbackPositionMillis
+            pendingPlaybackMillis = snapshot.playbackPositionMillis
+            progressSavePolicy.reset(position: snapshot.playbackPositionMillis)
             state = .loaded(VideoDetailScreenSnapshot(snapshot))
         } catch is CancellationError {
             return
@@ -77,14 +83,19 @@ final class VideoDetailViewModel: ObservableObject {
         }
     }
 
-    func recordPlaybackPosition(seconds: TimeInterval) {
-        guard case .loaded(let snapshot) = state else { return }
-        let millis = Int64(max(0, seconds) * 1000)
-        lastSavedPlaybackMillis = millis
-        videoFeature.recordPlaybackPosition(
-            videoCode: snapshot.videoCode,
-            playbackPositionMillis: millis
-        )
+    func recordPlaybackPosition(seconds: TimeInterval, force: Bool = false) {
+        guard seconds.isFinite, seconds >= 0, seconds < Double(Int64.max) / 1000,
+              case .loaded(let snapshot) = state else { return }
+        let millis = Int64(seconds * 1000)
+        pendingPlaybackMillis = millis
+        guard progressSavePolicy.shouldSave(position: millis, now: ProcessInfo.processInfo.systemUptime, force: force) else { return }
+        videoFeature.recordPlaybackPosition(videoCode: snapshot.videoCode, playbackPositionMillis: millis)
+    }
+
+    func flushPlaybackPosition() {
+        guard case .loaded(let snapshot) = state, let millis = pendingPlaybackMillis,
+              progressSavePolicy.shouldSave(position: millis, now: ProcessInfo.processInfo.systemUptime, force: true) else { return }
+        videoFeature.recordPlaybackPosition(videoCode: snapshot.videoCode, playbackPositionMillis: millis)
     }
 
     func isActionRunning(_ id: String) -> Bool {

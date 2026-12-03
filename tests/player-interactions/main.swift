@@ -45,6 +45,34 @@ expect(near(volume.stableValue ?? -1, 0.30), "stable volume follows the latest n
 let invalidVolume = volume.process(observed: .nan)
 expect(near(invalidVolume.target, 0.30) && !invalidVolume.shouldWrite, "non-finite volume sample is ignored")
 
+var progressSave = KSPlayerProgressSavePolicy()
+expect(progressSave.shouldSave(position: 1_000, now: 10), "first changed position is saved")
+expect(!progressSave.shouldSave(position: 2_000, now: 14.9), "steady playback writes are throttled")
+expect(progressSave.shouldSave(position: 2_000, now: 15), "latest position is saved after throttle interval")
+expect(progressSave.shouldSave(position: 2_100, now: 15.1, force: true), "pause or exit flushes the latest position")
+expect(!progressSave.shouldSave(position: 2_100, now: 15.2, force: true), "flushing an unchanged position does not write twice")
+progressSave.reset(position: 4_000)
+expect(!progressSave.shouldSave(position: 4_000, now: 20), "loaded resume position is not rewritten")
+expect(progressSave.shouldSave(position: 4_100, now: 20), "new playback position is saved after reset")
+
+let ratioInWideViewport = KSPlayerDisplayMode.ratio4x3.frame(width: 1_920, height: 1_080)
+expect(abs(ratioInWideViewport.width - 1_440) < 0.001 && abs(ratioInWideViewport.height - 1_080) < 0.001,
+       "fixed 4:3 frame stays inside a widescreen viewport")
+let ratioInPortraitViewport = KSPlayerDisplayMode.ratio16x9.frame(width: 480, height: 640)
+expect(abs(ratioInPortraitViewport.width - 480) < 0.001 && abs(ratioInPortraitViewport.height - 270) < 0.001,
+       "fixed 16:9 frame stays inside a portrait viewport")
+let invalidFrame = KSPlayerDisplayMode.ratio16x9.frame(width: .infinity, height: 640)
+expect(invalidFrame.width == 0 && invalidFrame.height == 0, "invalid geometry is rejected safely")
+
+var videoHealth = KSPlayerVideoHealthPolicy()
+videoHealth.reset(now: 0)
+expect(!videoHealth.sample(now: 0, playbackTime: 0, hasNewFrame: true, monitoring: true), "first output sample starts the grace period")
+expect(!videoHealth.sample(now: 7, playbackTime: 7, hasNewFrame: false, monitoring: true), "stall warning waits for sustained missing output")
+expect(videoHealth.sample(now: 8, playbackTime: 8, hasNewFrame: false, monitoring: true), "advancing playback without output eventually flags suspicion")
+expect(!videoHealth.sample(now: 9, playbackTime: 9, hasNewFrame: false, monitoring: true), "one stall episode is reported only once")
+expect(!videoHealth.sample(now: 10, playbackTime: 10, hasNewFrame: true, monitoring: true), "new output clears the stall suspicion")
+expect(!videoHealth.sample(now: 11, playbackTime: 11, hasNewFrame: false, monitoring: false), "paused or waiting playback is not diagnosed as a stall")
+
 volume.reset(to: 0.98)
 let upperBound = volume.process(observed: 1)
 expect(near(upperBound.target, 1) && !upperBound.shouldWrite, "volume step clamps at one")
@@ -58,4 +86,4 @@ expect(KSPlayerGestureClassifier.decision(translationX: 20, translationY: 2) == 
 expect(KSPlayerGestureClassifier.decision(translationX: 2, translationY: -20) == .verticalAdjustment, "vertical movement classifies as adjustment")
 expect(KSPlayerGestureClassifier.decision(translationX: .nan, translationY: .nan) == .undecided, "non-finite gesture values are safe")
 
-print("Player interaction state checks passed")
+print("Player interaction and presentation policy checks passed")
