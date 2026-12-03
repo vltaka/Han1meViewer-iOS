@@ -51,6 +51,8 @@ struct KSPlayerView: View {
     @State private var displayMode: KSPlayerDisplayMode = .fit
     @AppStorage("player_lock_position") private var storedLockPosition = KSPlayerLockPosition.bottomLeft.rawValue
     @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
+    @AppStorage("player_control_scale") private var storedControlScale = 1.0
+    @AppStorage("player_transport_control_scale") private var storedTransportScale = 1.0
     @StateObject private var frameCapture = KSPlayerFrameCapture()
     @StateObject private var videoHealthMonitor = KSPlayerVideoHealthMonitor()
     @State private var hideControlsTask: Task<Void, Never>?
@@ -275,6 +277,7 @@ struct KSPlayerView: View {
                     title: snapshot.playlistName ?? "系列影片",
                     videos: snapshot.playlistVideos,
                     currentVideoCode: snapshot.videoCode,
+                    controlScale: controlScale,
                     onSelect: selectEpisode,
                     onDismiss: dismissEpisodes
                 )
@@ -819,6 +822,8 @@ struct KSPlayerView: View {
             allowsTapSeeking: tapProgressBarToSeek,
             savedPlaybackRate: $savedPlaybackRate,
             displayMode: $displayMode,
+            controlScale: controlScale,
+            transportScale: transportScale,
             lockPosition: lockPosition,
             showsSkipButtons: showsSkipButtons,
             seekSeconds: max(5, min(doubleTapSeekSeconds, 60)),
@@ -841,12 +846,20 @@ struct KSPlayerView: View {
         )
     }
 
+    private var controlScale: CGFloat {
+        CGFloat(KSPlayerControlSizing.normalized(storedControlScale, range: KSPlayerControlSizing.componentScaleRange))
+    }
+
+    private var transportScale: CGFloat {
+        CGFloat(KSPlayerControlSizing.normalized(storedTransportScale, range: KSPlayerControlSizing.transportScaleRange))
+    }
+
     private var lockPosition: KSPlayerLockPosition {
         KSPlayerLockPosition(rawValue: storedLockPosition) ?? .bottomLeft
     }
 
     private var playbackUnlockOverlay: some View {
-        KSPlayerPositionedLockButton(position: lockPosition, isLocked: true) {
+        KSPlayerPositionedLockButton(position: lockPosition, isLocked: true, scale: controlScale) {
             isPlaybackLocked = false
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { showsControls = true }
             onControlsVisibilityChanged(true)

@@ -4,17 +4,19 @@ import UIKit
 struct KSPlayerPositionedLockButton: View {
     let position: KSPlayerLockPosition
     let isLocked: Bool
+    var scale: CGFloat = 1
     let action: () -> Void
 
     var body: some View {
         KSPlayerIconButton(
             systemImage: isLocked ? "lock.fill" : "lock.open",
             label: isLocked ? "解锁播放控制" : "锁定播放控制",
+            scale: scale,
             action: action
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-        .padding(.horizontal, 16)
-        .padding(.bottom, position == .bottomLeft ? 14 : 0)
+        .padding(.horizontal, 16 * scale)
+        .padding(.bottom, position == .bottomLeft ? 14 * scale : 0)
     }
 
     private var alignment: Alignment {
@@ -47,27 +49,28 @@ private enum KSPlayerBatteryMonitoring {
 
 struct KSPlayerFullscreenStatusBar: View {
     let speedText: String?
+    var scale: CGFloat = 1
     @State private var batteryLevel = UIDevice.current.batteryLevel
     @State private var batteryState = UIDevice.current.batteryState
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            HStack(spacing: 14) {
+            HStack(spacing: 14 * scale) {
                 Text(context.date, style: .time)
                 Label(speedText ?? "—", systemImage: "arrow.down")
                     .accessibilityLabel("视频下载速度 \(speedText ?? "暂无数据")")
-                HStack(spacing: 4) {
+                HStack(spacing: 4 * scale) {
                     Image(systemName: batteryState == .charging ? "battery.100percent.bolt" : batterySymbol)
                     Text(batteryLevel >= 0 ? "\(Int((batteryLevel * 100).rounded()))%" : "—")
                 }
                 .accessibilityLabel("电量 \(batteryLevel >= 0 ? String(Int((batteryLevel * 100).rounded())) + "%" : "未知")")
             }
-            .font(.caption.monospacedDigit().weight(.medium))
+            .font(.system(size: 12 * scale, weight: .medium, design: .monospaced))
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .shadow(color: .black.opacity(0.85), radius: 3, x: 0, y: 1)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { KSPlayerBatteryMonitoring.acquire(); refreshBattery() }
         .onDisappear { KSPlayerBatteryMonitoring.release() }
@@ -95,8 +98,32 @@ struct KSPlayerEpisodesDrawer: View {
     let title: String
     let videos: [VideoRelatedRow]
     let currentVideoCode: String
+    let controlScale: CGFloat
     let onSelect: (String) -> Void
     let onDismiss: () -> Void
+    @AppStorage("player_episode_cover_scale") private var storedEpisodeCoverScale = 1.25
+    @State private var showsCoverSizePopover = false
+
+    private var episodeCoverScale: Double {
+        KSPlayerControlSizing.normalized(
+            storedEpisodeCoverScale,
+            range: KSPlayerControlSizing.episodeCoverScaleRange,
+            fallback: 1.25
+        )
+    }
+
+    private var episodeCoverScaleBinding: Binding<Double> {
+        Binding(
+            get: { episodeCoverScale },
+            set: {
+                storedEpisodeCoverScale = KSPlayerControlSizing.normalized(
+                    $0,
+                    range: KSPlayerControlSizing.episodeCoverScaleRange,
+                    fallback: 1.25
+                )
+            }
+        )
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -107,13 +134,40 @@ struct KSPlayerEpisodesDrawer: View {
                 VStack(spacing: 0) {
                     HStack {
                         Text(title.isEmpty ? "系列影片" : title)
-                            .font(.headline)
+                            .font(.system(size: 17 * controlScale, weight: .semibold))
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        KSPlayerIconButton(systemImage: "xmark", label: "关闭选集", action: onDismiss)
+                        KSPlayerIconButton(
+                            systemImage: "slider.horizontal.3",
+                            label: "调整选集封面大小",
+                            scale: controlScale
+                        ) {
+                            showsCoverSizePopover = true
+                        }
+                        .popover(isPresented: $showsCoverSizePopover, arrowEdge: .top) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack {
+                                    Text("选集封面大小")
+                                    Spacer()
+                                    Text("\(Int((episodeCoverScale * 100).rounded()))%")
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
+                                Slider(value: episodeCoverScaleBinding, in: KSPlayerControlSizing.episodeCoverScaleRange, step: 0.05)
+                                    .accessibilityLabel("选集封面大小")
+                                HStack {
+                                    Text("较小").font(.caption2).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text("较大").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(16)
+                            .frame(width: 260)
+                        }
+                        KSPlayerIconButton(systemImage: "xmark", label: "关闭选集", scale: controlScale, action: onDismiss)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, max(proxy.safeAreaInsets.top, 12))
+                    .padding(.horizontal, 14 * controlScale)
+                    .padding(.top, max(proxy.safeAreaInsets.top, 12 * controlScale))
                     Divider().overlay(.white.opacity(0.25))
                     ScrollViewReader { scroll in
                         ScrollView {
@@ -140,25 +194,32 @@ struct KSPlayerEpisodesDrawer: View {
 
     private func episodeRow(_ video: VideoRelatedRow) -> some View {
         let selected = video.videoCode == currentVideoCode
+        let coverWidth = CGFloat(100 * episodeCoverScale)
+        let coverHeight = CGFloat(60 * episodeCoverScale)
         return Button {
             if selected { onDismiss() } else { onSelect(video.videoCode) }
         } label: {
             HStack(spacing: 10) {
                 CachedRemoteImage(urlString: video.coverUrl)
-                    .frame(width: 100, height: 60)
+                    .frame(width: coverWidth, height: coverHeight)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(video.title).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(2)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                VStack(alignment: .leading, spacing: 5 * controlScale) {
+                    Text(video.title)
+                        .font(.system(size: 14 * controlScale, weight: selected ? .semibold : .regular))
+                        .lineLimit(2)
                     if selected {
-                        Label("正在播放", systemImage: "play.fill").font(.caption)
+                        Label("正在播放", systemImage: "play.fill")
+                            .font(.system(size: 12 * controlScale))
                     } else if let duration = video.duration {
-                        Text(duration).font(.caption).foregroundStyle(.white.opacity(0.7))
+                        Text(duration)
+                            .font(.system(size: 12 * controlScale))
+                            .foregroundStyle(.white.opacity(0.7))
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(8)
+            .padding(8 * controlScale)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? Color.white.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())

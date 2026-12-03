@@ -74,6 +74,17 @@ struct KSPlayerProgressSavePolicy {
     }
 }
 
+enum KSPlayerControlSizing {
+    static let componentScaleRange: ClosedRange<Double> = 0.75...1.5
+    static let transportScaleRange: ClosedRange<Double> = 0.75...1.5
+    static let episodeCoverScaleRange: ClosedRange<Double> = 0.8...1.6
+
+    static func normalized(_ value: Double, range: ClosedRange<Double>, fallback: Double = 1) -> Double {
+        guard value.isFinite else { return min(max(fallback, range.lowerBound), range.upperBound) }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+}
+
 /// Detect missing output timestamps, never static pixels. A stationary scene
 /// still delivers frames. This is a diagnostic heuristic, not proof that the
 /// AVPlayerLayer stopped displaying, and never seeks or reloads automatically.

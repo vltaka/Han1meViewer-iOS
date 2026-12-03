@@ -189,15 +189,16 @@ struct KSPlayerBoostHint: View {
 struct KSPlayerIconButton: View {
     let systemImage: String
     let label: String
+    var scale: CGFloat = 1
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14 * scale, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .frame(width: 44, height: 44)
+                .frame(width: 34 * scale, height: 34 * scale)
+                .frame(width: max(44, 44 * scale), height: max(44, 44 * scale))
                 .contentShape(Rectangle())
                 .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
         }

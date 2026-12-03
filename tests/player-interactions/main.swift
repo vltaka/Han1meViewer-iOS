@@ -64,6 +64,14 @@ expect(abs(ratioInPortraitViewport.width - 480) < 0.001 && abs(ratioInPortraitVi
 let invalidFrame = KSPlayerDisplayMode.ratio16x9.frame(width: .infinity, height: 640)
 expect(invalidFrame.width == 0 && invalidFrame.height == 0, "invalid geometry is rejected safely")
 
+let componentRange = KSPlayerControlSizing.componentScaleRange
+expect(KSPlayerControlSizing.normalized(1.2, range: componentRange) == 1.2, "valid component size is preserved")
+expect(KSPlayerControlSizing.normalized(0.1, range: componentRange) == 0.75, "undersized preference is clamped")
+expect(KSPlayerControlSizing.normalized(10, range: componentRange) == 1.5, "oversized preference is clamped")
+expect(KSPlayerControlSizing.normalized(.nan, range: componentRange) == 1, "invalid component preference falls back to its default")
+expect(KSPlayerControlSizing.normalized(.infinity, range: KSPlayerControlSizing.transportScaleRange) == 1, "invalid transport size cannot enter layout")
+expect(KSPlayerControlSizing.normalized(.nan, range: KSPlayerControlSizing.episodeCoverScaleRange, fallback: 1.25) == 1.25, "invalid cover size uses the larger default")
+
 var videoHealth = KSPlayerVideoHealthPolicy()
 videoHealth.reset(now: 0)
 expect(!videoHealth.sample(now: 0, playbackTime: 0, hasNewFrame: true, monitoring: true), "first output sample starts the grace period")

@@ -14,14 +14,14 @@ class PlayerInteractionContracts(unittest.TestCase):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         view = source("iosApp/Player/KSPlayerView.swift")
         self.assertIn("@Binding var isPlaybackLocked: Bool", controls)
-        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked)", controls)
-        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: true)", view)
+        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale)", controls)
+        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: true, scale: controlScale)", view)
         self.assertIn('Image(systemName: isPlaying ? "pause.fill" : "play.fill")', controls)
         self.assertIn(".allowsHitTesting(!isPlaybackLocked)", view)
         self.assertIn("if showsControls && !isPlaybackLocked && !showsEpisodes", view)
         menu = controls[controls.index("private struct KSPlayerAnchoredMenuButton:"):]
         self.assertIn(".overlay(alignment: .bottomTrailing)", menu)
-        self.assertIn(".padding(.bottom, 50)", menu)
+        self.assertIn(".padding(.bottom, max(44, 44 * scale) + 6 * scale)", menu)
         self.assertIn("onScheduleAutoHide()", controls[controls.index("private func dismissPopupMenu()"):])
 
     def test_player_controls_are_unfilled_and_popups_use_clear_glass_without_slide_in(self):
@@ -36,9 +36,9 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertNotIn(".ksPlayerLiquidGlass(in: Circle())", chrome + controls)
         self.assertNotIn(".ksPlayerLiquidGlass(in: Capsule())", controls)
         self.assertNotIn(".buttonStyle(.borderedProminent)", chrome)
-        self.assertIn(".frame(width: 34, height: 34)", chrome)
-        self.assertIn(".frame(width: 44, height: 44)", chrome)
-        self.assertIn(".frame(width: 56, height: 56)", controls)
+        self.assertIn(".frame(width: 34 * scale, height: 34 * scale)", chrome)
+        self.assertIn(".frame(width: max(44, 44 * scale), height: max(44, 44 * scale))", chrome)
+        self.assertIn(".frame(width: max(44, 56 * scale), height: max(44, 56 * scale))", controls)
         self.assertIn(".scale(scale: 0.96, anchor: .bottom)", controls)
         self.assertNotIn(".move(edge: .bottom)", controls)
         self.assertNotIn("Color.black.opacity(0.92)", controls)
@@ -47,9 +47,33 @@ class PlayerInteractionContracts(unittest.TestCase):
 
     def test_transparent_center_button_retains_the_whole_touch_target(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
-        center = controls[controls.index("private var centerControls:"):controls.index("private func skipButton(")]
-        self.assertIn(".frame(width: 56, height: 56)\n                    .contentShape(Rectangle())", center)
+        center = controls[controls.index("private func centerControls("):controls.index("private func skipButton(")]
+        self.assertIn(".frame(width: max(44, 56 * scale), height: max(44, 56 * scale))\n                    .contentShape(Rectangle())", center)
         self.assertIn("onTogglePlayPause()", center)
+
+    def test_size_preferences_reach_live_controls_and_remain_independent(self):
+        settings = source("iosApp/Features/Settings/SettingsView.swift")
+        view = source("iosApp/Player/KSPlayerView.swift")
+        for key in ("player_control_scale", "player_transport_control_scale"):
+            with self.subTest(preference=key):
+                self.assertIn(f'@AppStorage("{key}")', settings)
+                self.assertIn(f'@AppStorage("{key}")', view)
+        overlay = view[view.index("private var controlsOverlay:"):view.index("private var controlScale:")]
+        self.assertIn("controlScale: controlScale", overlay)
+        self.assertIn("transportScale: transportScale", overlay)
+        drawer = source("iosApp/Player/KSPlayerAuxiliaryControls.swift")
+        self.assertIn('@AppStorage("player_episode_cover_scale")', drawer)
+        self.assertIn("private var storedEpisodeCoverScale = 1.25", drawer)
+        self.assertIn("Slider(value: episodeCoverScaleBinding", drawer)
+
+    def test_fullscreen_status_stays_left_aligned_and_menus_are_height_bounded(self):
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        auxiliary = source("iosApp/Player/KSPlayerAuxiliaryControls.swift")
+        self.assertIn("if isFullscreen { KSPlayerFullscreenStatusBar", controls)
+        status = auxiliary[auxiliary.index("struct KSPlayerFullscreenStatusBar:"):auxiliary.index("struct KSPlayerEpisodesDrawer:")]
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", status)
+        self.assertIn("maxHeight: menuMaxHeight", controls)
+        self.assertIn("220 * scale, maxHeight", controls)
 
     def test_old_source_progress_and_finish_callbacks_are_ignored(self):
         view = source("iosApp/Player/KSPlayerView.swift")

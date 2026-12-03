@@ -16,6 +16,8 @@ struct KSPlayerControlsOverlay: View {
     let allowsTapSeeking: Bool
     @Binding var savedPlaybackRate: Float
     @Binding var displayMode: KSPlayerDisplayMode
+    let controlScale: CGFloat
+    let transportScale: CGFloat
     let lockPosition: KSPlayerLockPosition
     let showsSkipButtons: Bool
     let seekSeconds: Int
@@ -36,6 +38,10 @@ struct KSPlayerControlsOverlay: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let horizontalInset = max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing))
+            let topInset = max(isFullscreen ? 5 : 12, proxy.safeAreaInsets.top)
+            let bottomInset = max(14, proxy.safeAreaInsets.bottom)
+            let displayMenuHeight = max(44, proxy.size.height - topInset - (isFullscreen ? 18 * controlScale : 0) - max(44, 44 * controlScale) - 8)
             ZStack {
                 if activePopupMenu != nil {
                     Color.clear
@@ -43,23 +49,26 @@ struct KSPlayerControlsOverlay: View {
                         .onTapGesture { dismissPopupMenu() }
                 }
                 VStack(spacing: 0) {
-                    VStack(spacing: 7) {
-                        if isFullscreen { KSPlayerFullscreenStatusBar(speedText: speedText) }
-                        topBar(compact: proxy.size.width < 520)
+                    VStack(spacing: isFullscreen ? 2 : 7) {
+                        if isFullscreen { KSPlayerFullscreenStatusBar(speedText: speedText, scale: controlScale) }
+                        topBar(compact: proxy.size.width < max(520, 352 * controlScale), menuMaxHeight: displayMenuHeight)
                     }
                     .zIndex(activePopupMenu == "display-mode" ? 6 : 1)
                     Spacer(minLength: 12)
-                    bottomControls.zIndex(2)
+                    bottomControls(
+                        availableWidth: proxy.size.width - 2 * horizontalInset,
+                        availableHeight: proxy.size.height - bottomInset - topInset
+                    ).zIndex(2)
                 }
-                .padding(.horizontal, max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)))
-                .padding(.top, max(12, proxy.safeAreaInsets.top))
-                .padding(.bottom, max(14, proxy.safeAreaInsets.bottom))
+                .padding(.horizontal, horizontalInset)
+                .padding(.top, topInset)
+                .padding(.bottom, bottomInset)
                 .foregroundStyle(.white)
                 .zIndex(1)
 
                 if activePopupMenu == nil {
-                    centerControls
-                    KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked) {
+                    centerControls(scale: min(transportScale, max(0.75, (proxy.size.width - 32) / (isFullscreen ? 216 : 192))))
+                    KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale) {
                         isPlaybackLocked.toggle()
                         if isPlaybackLocked { onCancelAutoHide() } else { onScheduleAutoHide() }
                     }
@@ -70,38 +79,40 @@ struct KSPlayerControlsOverlay: View {
         .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: activePopupMenu)
     }
 
-    private var centerControls: some View {
-        HStack(spacing: isFullscreen ? 36 : 24) {
-            if showsSkipButtons { skipButton(backward: true) }
+    private func centerControls(scale: CGFloat) -> some View {
+        HStack(spacing: (isFullscreen ? 36 : 24) * scale) {
+            if showsSkipButtons { skipButton(backward: true, scale: scale) }
             Button {
                 onTogglePlayPause()
                 onScheduleAutoHide()
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 22 * scale, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
+                    .frame(width: max(44, 56 * scale), height: max(44, 56 * scale))
                     .contentShape(Rectangle())
                     .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
             }
             .buttonStyle(KSPlayerGlassButtonStyle())
             .accessibilityLabel(isPlaying ? "暂停" : "播放")
             .accessibilityHint("切换视频播放状态")
-            if showsSkipButtons { skipButton(backward: false) }
+            if showsSkipButtons { skipButton(backward: false, scale: scale) }
         }
     }
 
-    private func skipButton(backward: Bool) -> some View {
+    private func skipButton(backward: Bool, scale: CGFloat) -> some View {
         Button {
             onSkip(TimeInterval(backward ? -seekSeconds : seekSeconds))
             onScheduleAutoHide()
         } label: {
-            VStack(spacing: 1) {
-                Image(systemName: backward ? "gobackward" : "goforward").font(.system(size: 22, weight: .semibold))
-                Text("\(seekSeconds) 秒").font(.system(size: 9, weight: .semibold).monospacedDigit())
+            VStack(spacing: scale) {
+                Image(systemName: backward ? "gobackward" : "goforward")
+                    .font(.system(size: 22 * scale, weight: .semibold))
+                Text("\(seekSeconds) 秒")
+                    .font(.system(size: 9 * scale, weight: .semibold, design: .monospaced))
             }
             .foregroundStyle(.white)
-            .frame(width: 44, height: 44)
+            .frame(width: max(44, 44 * scale), height: max(44, 44 * scale))
             .contentShape(Rectangle())
             .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
         }
@@ -110,23 +121,23 @@ struct KSPlayerControlsOverlay: View {
     }
 
     @ViewBuilder
-    private func topBar(compact: Bool) -> some View {
+    private func topBar(compact: Bool, menuMaxHeight: CGFloat) -> some View {
         if compact {
             VStack(spacing: 0) {
-                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions }
-                titleLabel.frame(maxWidth: .infinity).padding(.horizontal, 12)
+                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
+                titleLabel.frame(maxWidth: .infinity).padding(.horizontal, 12 * controlScale)
             }
         } else {
             ZStack {
-                titleLabel.padding(.horizontal, 154).frame(maxWidth: .infinity)
-                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions }
+                titleLabel.padding(.horizontal, 154 * controlScale).frame(maxWidth: .infinity)
+                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
             }
         }
     }
 
     private var titleLabel: some View {
         Text(title)
-            .font(.subheadline.weight(.semibold))
+            .font(.system(size: 15 * controlScale, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -134,7 +145,7 @@ struct KSPlayerControlsOverlay: View {
     }
 
     private var backButton: some View {
-        KSPlayerIconButton(systemImage: "chevron.left", label: isFullscreen ? "退出全屏" : "返回") {
+        KSPlayerIconButton(systemImage: "chevron.left", label: isFullscreen ? "退出全屏" : "返回", scale: controlScale) {
             dismissPopupMenu()
             if isFullscreen {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen = false }
@@ -142,9 +153,9 @@ struct KSPlayerControlsOverlay: View {
         }
     }
 
-    private var topActions: some View {
+    private func topActions(menuMaxHeight: CGFloat) -> some View {
         HStack(spacing: 8) {
-            KSPlayerIconButton(systemImage: "camera", label: isCapturing ? "正在截取画面" : "截取视频画面") {
+            KSPlayerIconButton(systemImage: "camera", label: isCapturing ? "正在截取画面" : "截取视频画面", scale: controlScale) {
                 dismissPopupMenu()
                 onCapture()
             }
@@ -152,16 +163,17 @@ struct KSPlayerControlsOverlay: View {
             .opacity(isCapturing ? 0.5 : 1)
             KSPlayerIconButton(
                 systemImage: coordinator.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                label: coordinator.isMuted ? "取消静音" : "静音"
+                label: coordinator.isMuted ? "取消静音" : "静音",
+                scale: controlScale
             ) {
                 dismissPopupMenu()
                 coordinator.isMuted.toggle()
             }
-            displayModeMenu
+            displayModeMenu(maxHeight: menuMaxHeight)
         }
     }
 
-    private var displayModeMenu: some View {
+    private func displayModeMenu(maxHeight: CGFloat) -> some View {
         Button {
             if activePopupMenu == "display-mode" {
                 dismissPopupMenu()
@@ -171,10 +183,10 @@ struct KSPlayerControlsOverlay: View {
             }
         } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 25, height: 25)
-                .overlay(Circle().stroke(.white, lineWidth: 1.25))
-                .frame(width: 44, height: 44)
+                .font(.system(size: 12 * controlScale, weight: .semibold))
+                .frame(width: 25 * controlScale, height: 25 * controlScale)
+                .overlay(Circle().stroke(.white, lineWidth: 1.25 * controlScale))
+                .frame(width: max(44, 44 * controlScale), height: max(44, 44 * controlScale))
                 .foregroundStyle(.white)
                 .contentShape(Rectangle())
                 .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
@@ -196,10 +208,10 @@ struct KSPlayerControlsOverlay: View {
                                     Spacer(minLength: 12)
                                     if mode == displayMode { Image(systemName: "checkmark") }
                                 }
-                                .font(.footnote.weight(mode == displayMode ? .semibold : .regular))
+                                .font(.system(size: 13 * controlScale, weight: mode == displayMode ? .semibold : .regular))
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
-                                .frame(height: 34)
+                                .padding(.horizontal, 12 * controlScale)
+                                .frame(height: 34 * controlScale)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -208,31 +220,39 @@ struct KSPlayerControlsOverlay: View {
                     }
                     .padding(6)
                 }
-                .frame(width: 162, height: isFullscreen ? 286 : 156)
-                .ksPlayerLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.top, 48)
+                .frame(width: 162 * controlScale, height: min((isFullscreen ? 286 : 156) * controlScale, maxHeight))
+                .ksPlayerLiquidGlass(in: RoundedRectangle(cornerRadius: 14 * controlScale, style: .continuous))
+                .padding(.top, max(44, 44 * controlScale) + 4 * controlScale)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
             }
         }
         .zIndex(6)
     }
 
-    private var bottomControls: some View {
-        VStack(spacing: 7) {
-            progressRow
-            HStack(spacing: 10) {
-                Spacer(minLength: lockPosition == .bottomLeft ? 44 : 0)
-                playbackRateMenu
-                if playbackSources.count > 1 { qualityMenu }
+    private func bottomControls(availableWidth: CGFloat, availableHeight: CGFloat) -> some View {
+        // Preserve room for the lock at the requested size; cap the remaining
+        // row only when the inline player's width cannot fit all its controls.
+        let lockWidth: CGFloat = lockPosition == .bottomLeft ? max(44, 44 * controlScale) : 0
+        let buttonWidth: CGFloat = 48 + 44 + (playbackSources.count > 1 ? 48 : 0) + (hasEpisodes ? 44 : 0)
+        let gapCount: CGFloat = 2 + (playbackSources.count > 1 ? 1 : 0) + (hasEpisodes ? 1 : 0)
+        let scale = min(controlScale, max(0.75, (availableWidth - lockWidth) / (buttonWidth + 10 * gapCount)))
+        let menuMaxHeight = max(44, availableHeight - max(44, 44 * scale) - 6 * scale)
+        return VStack(spacing: 7 * scale) {
+            progressRow(scale: scale)
+            HStack(spacing: 10 * scale) {
+                Spacer(minLength: lockWidth)
+                playbackRateMenu(scale: scale, maxHeight: menuMaxHeight)
+                if playbackSources.count > 1 { qualityMenu(scale: scale, maxHeight: menuMaxHeight) }
                 if hasEpisodes {
-                    KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集") {
+                    KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集", scale: scale) {
                         dismissPopupMenu()
                         onOpenEpisodes()
                     }
                 }
                 KSPlayerIconButton(
                     systemImage: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                    label: isFullscreen ? "退出全屏" : "全屏"
+                    label: isFullscreen ? "退出全屏" : "全屏",
+                    scale: scale
                 ) {
                     dismissPopupMenu()
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen.toggle() }
@@ -242,19 +262,20 @@ struct KSPlayerControlsOverlay: View {
         }
     }
 
-    private var progressRow: some View {
+    private func progressRow(scale: CGFloat) -> some View {
         let total = max(TimeInterval(coordinator.timemodel.totalTime), 1)
-        return HStack(alignment: .center, spacing: 10) {
+        return HStack(alignment: .center, spacing: 10 * scale) {
             Text(KSPlayerDisplayFormatter.time(sliderValue))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
-                .frame(minWidth: 38, alignment: .leading)
+                .frame(minWidth: 38 * scale, alignment: .leading)
             KSPlayerBufferedSlider(
                 value: $sliderValue,
                 range: 0...total,
                 bufferedFraction: bufferedFraction,
                 allowsTapSeeking: allowsTapSeeking,
+                scale: scale,
                 onEditingChanged: { editing in
                     dismissPopupMenu()
                     if editing {
@@ -268,20 +289,20 @@ struct KSPlayerControlsOverlay: View {
                 }
             )
             .frame(maxWidth: .infinity)
-            .frame(height: 28)
+            .frame(height: 28 * scale)
             Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
-                .frame(minWidth: 38, alignment: .trailing)
+                .frame(minWidth: 38 * scale, alignment: .trailing)
         }
-        .font(.caption2.monospacedDigit().weight(.semibold))
+        .font(.system(size: 11 * scale, weight: .semibold, design: .monospaced))
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.9), radius: 3, x: 0, y: 1)
         .accessibilityElement(children: .contain)
     }
 
-    private var playbackRateMenu: some View {
+    private func playbackRateMenu(scale: CGFloat, maxHeight: CGFloat) -> some View {
         let rates = KSPlayerDisplayFormatter.playbackRates
         return KSPlayerAnchoredMenuButton(
             menuID: "playback-rate",
@@ -292,6 +313,8 @@ struct KSPlayerControlsOverlay: View {
             },
             selectedID: String(coordinator.playbackRate),
             activeMenu: $activePopupMenu,
+            scale: scale,
+            maxHeight: maxHeight,
             onOpen: onCancelAutoHide,
             onDismiss: onScheduleAutoHide
         ) { selectedID in
@@ -301,7 +324,7 @@ struct KSPlayerControlsOverlay: View {
         }
     }
 
-    private var qualityMenu: some View {
+    private func qualityMenu(scale: CGFloat, maxHeight: CGFloat) -> some View {
         KSPlayerAnchoredMenuButton(
             menuID: "playback-quality",
             title: activeSource?.label ?? "画质",
@@ -311,6 +334,8 @@ struct KSPlayerControlsOverlay: View {
             },
             selectedID: activeSource?.id,
             activeMenu: $activePopupMenu,
+            scale: scale,
+            maxHeight: maxHeight,
             onOpen: onCancelAutoHide,
             onDismiss: onScheduleAutoHide
         ) { selectedID in
@@ -341,6 +366,8 @@ private struct KSPlayerAnchoredMenuButton: View {
     let items: [KSPlayerPopupMenuItem]
     let selectedID: String?
     @Binding var activeMenu: String?
+    let scale: CGFloat
+    let maxHeight: CGFloat
     let onOpen: () -> Void
     let onDismiss: () -> Void
     let onSelect: (String) -> Void
@@ -358,18 +385,17 @@ private struct KSPlayerAnchoredMenuButton: View {
                 onOpen()
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 6 * scale) {
                 Text(title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Image(systemName: isPresented ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10 * scale, weight: .bold))
             }
-            .font(.caption.weight(.semibold).monospacedDigit())
+            .font(.system(size: 12 * scale, weight: .semibold, design: .monospaced))
             .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(minWidth: 48, minHeight: 32)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 10 * scale)
+            .frame(minWidth: max(44, 48 * scale), minHeight: max(44, 44 * scale))
             .contentShape(Rectangle())
             .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
         }
@@ -380,7 +406,7 @@ private struct KSPlayerAnchoredMenuButton: View {
         .overlay(alignment: .bottomTrailing) {
             if isPresented {
                 popupMenu
-                    .padding(.bottom, 50)
+                    .padding(.bottom, max(44, 44 * scale) + 6 * scale)
                     .transition(
                         reduceMotion
                             ? .opacity
@@ -393,35 +419,37 @@ private struct KSPlayerAnchoredMenuButton: View {
     }
 
     private var popupMenu: some View {
-        VStack(spacing: 3) {
-            ForEach(items) { item in
-                Button {
-                    activeMenu = nil
-                    onSelect(item.id)
-                    onDismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        Text(item.title)
-                            .lineLimit(1)
-                        Spacer(minLength: 12)
-                        if item.id == selectedID {
-                            Image(systemName: "checkmark")
-                                .font(.caption.weight(.bold))
+        ScrollView {
+            VStack(spacing: 3 * scale) {
+                ForEach(items) { item in
+                    Button {
+                        activeMenu = nil
+                        onSelect(item.id)
+                        onDismiss()
+                    } label: {
+                        HStack(spacing: 12 * scale) {
+                            Text(item.title)
+                                .lineLimit(1)
+                            Spacer(minLength: 12 * scale)
+                            if item.id == selectedID {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 12 * scale, weight: .bold))
+                            }
                         }
+                        .font(.system(size: 13 * scale, weight: item.id == selectedID ? .semibold : .regular))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10 * scale)
+                        .frame(maxWidth: .infinity, minHeight: 34 * scale, alignment: .leading)
+                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                    .font(.footnote.weight(item.id == selectedID ? .semibold : .regular))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(item.id == selectedID ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(item.id == selectedID ? .isSelected : [])
             }
+            .padding(6 * scale)
         }
-        .padding(6)
-        .frame(minWidth: 138, maxWidth: 188)
-        .ksPlayerLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(width: 162 * scale, height: min((CGFloat(items.count) * 37 + 9) * scale, 220 * scale, maxHeight))
+        .ksPlayerLiquidGlass(in: RoundedRectangle(cornerRadius: 14 * scale, style: .continuous))
     }
 }
 
@@ -430,6 +458,7 @@ private struct KSPlayerBufferedSlider: View {
     let range: ClosedRange<TimeInterval>
     let bufferedFraction: Double
     let allowsTapSeeking: Bool
+    let scale: CGFloat
     let onEditingChanged: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -448,8 +477,8 @@ private struct KSPlayerBufferedSlider: View {
                 let trackWidth = max(proxy.size.width - horizontalInset * 2, 0)
                 Capsule()
                     .fill(.white.opacity(0.54))
-                    .frame(width: trackWidth * CGFloat(buffered - played), height: 3)
-                    .offset(x: horizontalInset + trackWidth * CGFloat(played), y: (proxy.size.height - 3) / 2)
+                    .frame(width: trackWidth * CGFloat(buffered - played), height: 3 * scale)
+                    .offset(x: horizontalInset + trackWidth * CGFloat(played), y: (proxy.size.height - 3 * scale) / 2)
             }
             .allowsHitTesting(false)
         }

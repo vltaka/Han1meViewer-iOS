@@ -41,6 +41,8 @@ struct SettingsView: View {
     @State private var tapProgressBarToSeek: Bool
     @AppStorage("player_lock_position") private var playerLockPosition = KSPlayerLockPosition.bottomLeft.rawValue
     @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
+    @AppStorage("player_control_scale") private var playerControlScale = 1.0
+    @AppStorage("player_transport_control_scale") private var playerTransportControlScale = 1.0
     @State private var doubleTapSeeking: Bool
     @State private var doubleTapSeekSeconds: Int
     @State private var reverseDoubleTapSeeking: Bool
@@ -186,6 +188,13 @@ struct SettingsView: View {
 
     // MARK: - Sections
 
+    private func normalizedPlayerScale(_ stored: Binding<Double>, range: ClosedRange<Double>) -> Binding<Double> {
+        Binding(
+            get: { KSPlayerControlSizing.normalized(stored.wrappedValue, range: range) },
+            set: { stored.wrappedValue = KSPlayerControlSizing.normalized($0, range: range) }
+        )
+    }
+
     @ViewBuilder
     private var playbackSettingsSection: some View {
         Section("播放设置") {
@@ -281,6 +290,40 @@ struct SettingsView: View {
             Text("在播放键两侧显示，使用下方的快进快退秒数；暂停时跳转会保持暂停。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("其他播放器组件大小")
+                    Spacer()
+                    Text("\(Int((KSPlayerControlSizing.normalized(playerControlScale, range: KSPlayerControlSizing.componentScaleRange) * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: normalizedPlayerScale($playerControlScale, range: KSPlayerControlSizing.componentScaleRange), in: KSPlayerControlSizing.componentScaleRange, step: 0.05)
+                    .accessibilityLabel("其他播放器组件大小")
+                HStack {
+                    Text("较小").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("较大").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("中央播放/快进快退大小")
+                    Spacer()
+                    Text("\(Int((KSPlayerControlSizing.normalized(playerTransportControlScale, range: KSPlayerControlSizing.transportScaleRange) * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: normalizedPlayerScale($playerTransportControlScale, range: KSPlayerControlSizing.transportScaleRange), in: KSPlayerControlSizing.transportScaleRange, step: 0.05)
+                    .accessibilityLabel("中央播放/快进快退大小")
+                HStack {
+                    Text("较小").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("较大").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
 
             Toggle("双击快进快退", isOn: $doubleTapSeeking)
                 .onValueChange(of: doubleTapSeeking) { newValue in
