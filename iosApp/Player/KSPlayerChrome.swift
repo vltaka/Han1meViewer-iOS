@@ -22,7 +22,7 @@ extension View {
             glassEffect(.regular, in: shape)
         } else {
             background(.ultraThinMaterial, in: shape)
-                .overlay { shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.75) }
+                .overlay { shape.stroke(.white.opacity(0.18), lineWidth: 0.75) }
         }
     }
 }
