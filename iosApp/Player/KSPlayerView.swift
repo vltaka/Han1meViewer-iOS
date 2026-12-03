@@ -43,6 +43,7 @@ struct KSPlayerView: View {
     @StateObject private var coordinator = KSVideoPlayer.Coordinator()
     @StateObject private var playbackState = KSPlayerPlaybackStateCoordinator()
     @State private var showsControls = true
+    @State private var isPlaybackLocked = false
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var isBoosted = false
     @State private var savedPlaybackRate: Float = 1.0
@@ -217,16 +218,24 @@ struct KSPlayerView: View {
                             onDragEnded: handlePressOrSwipeEnded
                         )
                     )
+                    .allowsHitTesting(!isPlaybackLocked)
             }
 
-            if showsControls {
+            if showsControls && !isPlaybackLocked {
                 controlsOverlay
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
-            // One top-aligned feedback channel keeps volume, brightness, seek,
-            // boost, loading and quality notices in a consistent location.
-            topFeedbackLayer
+            if isPlaybackLocked {
+                playbackUnlockOverlay
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(3)
+            }
+
+            // Gestures and their transient HUDs are disabled while playback is locked.
+            if !isPlaybackLocked {
+                topFeedbackLayer
+            }
 
             if case let .failed(message) = statusObserver.phase {
                 KSPlayerErrorHUD(message: message, onRetry: retryPlayback)
@@ -421,6 +430,7 @@ struct KSPlayerView: View {
 
     private func handlePlayerAppear() {
         rendererDiagnosticBudget = 8
+        isPlaybackLocked = false
         scheduleAutoHide()
         SystemVolumeController.acquire()
         let initialVolume = SystemVolumeController.currentVolume()
@@ -439,6 +449,7 @@ struct KSPlayerView: View {
     }
 
     private func handlePlayerDisappear() {
+        isPlaybackLocked = false
         cancelTransientGestures()
         hideControlsTask?.cancel()
         hideControlsTask = nil
@@ -696,6 +707,7 @@ struct KSPlayerView: View {
             activeSource: activeSource,
             coordinator: coordinator,
             isFullscreen: $isFullscreen,
+            isPlaybackLocked: $isPlaybackLocked,
             isPlaying: playbackState.isPlaying,
             sliderValue: $sliderValue,
             isSliderEditing: $isSliderEditing,
@@ -712,6 +724,26 @@ struct KSPlayerView: View {
             onCancelAutoHide: { hideControlsTask?.cancel() },
             onScheduleAutoHide: scheduleAutoHide
         )
+    }
+
+    private var playbackUnlockOverlay: some View {
+        VStack {
+            Spacer(minLength: 0)
+            HStack {
+                KSPlayerIconButton(systemImage: "lock.fill", label: "解锁播放控制") {
+                    isPlaybackLocked = false
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        showsControls = true
+                    }
+                    onControlsVisibilityChanged(true)
+                    scheduleAutoHide()
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var boostHint: some View {

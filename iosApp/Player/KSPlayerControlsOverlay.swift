@@ -8,6 +8,7 @@ struct KSPlayerControlsOverlay: View {
     let activeSource: VideoPlaybackSourceRow?
     @ObservedObject var coordinator: KSVideoPlayer.Coordinator
     @Binding var isFullscreen: Bool
+    @Binding var isPlaybackLocked: Bool
     let isPlaying: Bool
     @Binding var sliderValue: TimeInterval
     @Binding var isSliderEditing: Bool
@@ -21,97 +22,138 @@ struct KSPlayerControlsOverlay: View {
     let onCancelAutoHide: () -> Void
     let onScheduleAutoHide: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var activePopupMenu: String?
 
     var body: some View {
         ZStack {
+            controlContrastGradient
+
             VStack(spacing: 0) {
                 topBar
                 Spacer(minLength: 12)
-                bottomPanel
+                bottomControls
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 14)
+            .foregroundStyle(.white)
 
             Button {
+                dismissPopupMenu()
                 onTogglePlayPause()
                 onScheduleAutoHide()
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 27, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 72, height: 72)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay { Circle().strokeBorder(.white.opacity(0.32), lineWidth: 1) }
-                    .shadow(color: .black.opacity(0.24), radius: 14, x: 0, y: 5)
+                    .frame(width: 68, height: 68)
+                    .background(Color.black.opacity(0.58), in: Circle())
+                    .overlay { Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.34), radius: 14, x: 0, y: 5)
             }
             .buttonStyle(KSPlayerGlassButtonStyle())
             .accessibilityLabel(isPlaying ? "暂停" : "播放")
             .accessibilityHint("切换视频播放状态")
         }
-        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isPlaying)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: activePopupMenu)
+    }
+
+    /// Subtle edge shading keeps white controls legible without a full-width
+    /// capsule or a slab of material behind the whole control group.
+    private var controlContrastGradient: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                colors: [.black.opacity(0.55), .black.opacity(0.18), .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 112)
+            Spacer(minLength: 0)
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.28), .black.opacity(0.68)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 160)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var topBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             KSPlayerIconButton(systemImage: "chevron.left", label: isFullscreen ? "退出全屏" : "返回") {
+                dismissPopupMenu()
                 if isFullscreen {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen = false }
                 } else {
                     onBack()
                 }
             }
+
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
-                .padding(.leading, 2)
+                .shadow(color: .black.opacity(0.85), radius: 3, x: 0, y: 1)
+
             Spacer(minLength: 8)
+
             KSPlayerIconButton(
                 systemImage: coordinator.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                 label: coordinator.isMuted ? "取消静音" : "静音"
             ) {
+                dismissPopupMenu()
                 coordinator.isMuted.toggle()
             }
+
             KSPlayerIconButton(
                 systemImage: coordinator.isScaleAspectFill
                     ? "rectangle.arrowtriangle.2.inward"
                     : "rectangle.arrowtriangle.2.outward",
                 label: coordinator.isScaleAspectFill ? "适配" : "填充"
             ) {
+                dismissPopupMenu()
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                     coordinator.isScaleAspectFill.toggle()
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .ksPlayerGlassPanel(cornerRadius: 22)
     }
 
-    private var bottomPanel: some View {
-        VStack(spacing: 4) {
+    private var bottomControls: some View {
+        VStack(spacing: 7) {
             progressRow
-            HStack(spacing: 8) {
+
+            HStack(spacing: 10) {
                 KSPlayerIconButton(
-                    systemImage: isPlaying ? "pause.fill" : "play.fill",
-                    label: isPlaying ? "暂停" : "播放"
+                    systemImage: isPlaybackLocked ? "lock.fill" : "lock.open",
+                    label: isPlaybackLocked ? "解锁播放控制" : "锁定播放控制"
                 ) {
-                    onTogglePlayPause()
-                    onScheduleAutoHide()
+                    dismissPopupMenu()
+                    isPlaybackLocked.toggle()
+                    if isPlaybackLocked {
+                        onCancelAutoHide()
+                    } else {
+                        onScheduleAutoHide()
+                    }
                 }
-                Spacer(minLength: 4)
+
+                Spacer(minLength: 10)
+
                 playbackRateMenu
                 if playbackSources.count > 1 { qualityMenu }
+
                 KSPlayerIconButton(
                     systemImage: isFullscreen
                         ? "arrow.down.right.and.arrow.up.left"
                         : "arrow.up.left.and.arrow.down.right",
                     label: isFullscreen ? "退出全屏" : "全屏"
                 ) {
+                    dismissPopupMenu()
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
                         isFullscreen.toggle()
                     }
@@ -119,20 +161,20 @@ struct KSPlayerControlsOverlay: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .ksPlayerGlassPanel(cornerRadius: 20)
     }
 
     private var progressRow: some View {
         let total = max(TimeInterval(coordinator.timemodel.totalTime), 1)
-        return VStack(spacing: 0) {
+        return HStack(spacing: 10) {
+            Text(KSPlayerDisplayFormatter.time(sliderValue))
+                .frame(minWidth: 38, alignment: .leading)
             KSPlayerBufferedSlider(
                 value: $sliderValue,
                 range: 0...total,
                 bufferedFraction: bufferedFraction,
                 allowsTapSeeking: allowsTapSeeking,
                 onEditingChanged: { editing in
+                    dismissPopupMenu()
                     if editing {
                         isSliderEditing = true
                         onCancelAutoHide()
@@ -143,71 +185,168 @@ struct KSPlayerControlsOverlay: View {
                     }
                 }
             )
-            .frame(height: 30)
-            HStack {
-                Text(KSPlayerDisplayFormatter.time(sliderValue))
-                Spacer()
-                Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
-            }
-            .font(.caption2.monospacedDigit().weight(.medium))
-            .foregroundStyle(.white.opacity(0.9))
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("播放时间")
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
+                .frame(minWidth: 38, alignment: .trailing)
         }
+        .font(.caption2.monospacedDigit().weight(.semibold))
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.9), radius: 3, x: 0, y: 1)
+        .accessibilityElement(children: .contain)
     }
 
     private var playbackRateMenu: some View {
-        Menu {
-            ForEach(KSPlayerDisplayFormatter.playbackRates, id: \.self) { rate in
-                Button {
-                    coordinator.playbackRate = rate
-                    savedPlaybackRate = rate
-                    onScheduleAutoHide()
-                } label: {
-                    HStack {
-                        Text(KSPlayerDisplayFormatter.rate(rate))
-                        Spacer()
-                        if abs(coordinator.playbackRate - rate) < 0.01 { Image(systemName: "checkmark") }
-                    }
-                }
-            }
-        } label: {
-            menuLabel(KSPlayerDisplayFormatter.rate(coordinator.playbackRate), label: "播放速度")
+        let rates = KSPlayerDisplayFormatter.playbackRates
+        return KSPlayerAnchoredMenuButton(
+            menuID: "playback-rate",
+            title: KSPlayerDisplayFormatter.rate(coordinator.playbackRate),
+            accessibilityLabel: "播放速度",
+            items: rates.map { rate in
+                KSPlayerPopupMenuItem(id: String(rate), title: KSPlayerDisplayFormatter.rate(rate))
+            },
+            selectedID: String(coordinator.playbackRate),
+            activeMenu: $activePopupMenu,
+            onOpen: onCancelAutoHide,
+            onDismiss: onScheduleAutoHide
+        ) { selectedID in
+            guard let rate = Float(selectedID) else { return }
+            coordinator.playbackRate = rate
+            savedPlaybackRate = rate
         }
-        .simultaneousGesture(TapGesture().onEnded { onCancelAutoHide() })
     }
 
     private var qualityMenu: some View {
-        Menu {
-            ForEach(playbackSources) { source in
-                Button {
-                    onSelectSource(source)
-                    onScheduleAutoHide()
-                } label: {
-                    HStack {
-                        Text(source.label)
-                        Spacer()
-                        if activeSource?.id == source.id { Image(systemName: "checkmark") }
-                    }
-                }
-            }
-        } label: {
-            menuLabel(activeSource?.label ?? "画质", label: "画质")
+        KSPlayerAnchoredMenuButton(
+            menuID: "playback-quality",
+            title: activeSource?.label ?? "画质",
+            accessibilityLabel: "画质",
+            items: playbackSources.map { source in
+                KSPlayerPopupMenuItem(id: source.id, title: source.label)
+            },
+            selectedID: activeSource?.id,
+            activeMenu: $activePopupMenu,
+            onOpen: onCancelAutoHide,
+            onDismiss: onScheduleAutoHide
+        ) { selectedID in
+            guard let source = playbackSources.first(where: { $0.id == selectedID }) else { return }
+            onSelectSource(source)
         }
-        .simultaneousGesture(TapGesture().onEnded { onCancelAutoHide() })
     }
 
-    private func menuLabel(_ text: String, label: String) -> some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
+    private func dismissPopupMenu() {
+        guard activePopupMenu != nil else { return }
+        activePopupMenu = nil
+        onScheduleAutoHide()
+    }
+}
+
+private struct KSPlayerPopupMenuItem: Identifiable {
+    let id: String
+    let title: String
+}
+
+/// A compact player menu whose placement is deterministic: it is anchored to
+/// its trigger and drawn above it, rather than relying on the system Menu's
+/// adaptive placement (which may open below the control).
+private struct KSPlayerAnchoredMenuButton: View {
+    let menuID: String
+    let title: String
+    let accessibilityLabel: String
+    let items: [KSPlayerPopupMenuItem]
+    let selectedID: String?
+    @Binding var activeMenu: String?
+    let onOpen: () -> Void
+    let onDismiss: () -> Void
+    let onSelect: (String) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var isPresented: Bool { activeMenu == menuID }
+
+    var body: some View {
+        Button {
+            if isPresented {
+                activeMenu = nil
+                onDismiss()
+            } else {
+                activeMenu = menuID
+                onOpen()
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Image(systemName: isPresented ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .font(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(.white)
-            .lineLimit(1)
-            .frame(minWidth: 46, minHeight: 44)
-            .padding(.horizontal, 7)
-            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.horizontal, 13)
+            .frame(minWidth: 54, minHeight: 42)
+            .background(Color.black.opacity(0.68), in: Capsule())
             .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
             .contentShape(Capsule())
-            .accessibilityLabel(label)
+        }
+        .buttonStyle(KSPlayerGlassButtonStyle())
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(title)
+        .accessibilityHint(isPresented ? "关闭菜单" : "在此按钮上方打开选项")
+        .overlay(alignment: .bottomTrailing) {
+            if isPresented {
+                popupMenu
+                    .padding(.bottom, 50)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(5)
+            }
+        }
+        .zIndex(isPresented ? 5 : 0)
+    }
+
+    private var popupMenu: some View {
+        VStack(spacing: 3) {
+            ForEach(items) { item in
+                Button {
+                    activeMenu = nil
+                    onSelect(item.id)
+                    onDismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(item.title)
+                            .lineLimit(1)
+                        Spacer(minLength: 12)
+                        if item.id == selectedID {
+                            Image(systemName: "checkmark")
+                                .font(.caption.weight(.bold))
+                        }
+                    }
+                    .font(.subheadline.weight(item.id == selectedID ? .semibold : .regular))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .background {
+                        if item.id == selectedID {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(.white.opacity(0.12))
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(item.id == selectedID ? .isSelected : [])
+            }
+        }
+        .padding(7)
+        .frame(minWidth: 154, maxWidth: 212)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.black.opacity(0.92))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 6)
+        }
     }
 }
 
@@ -224,45 +363,45 @@ private struct KSPlayerBufferedSlider: View {
             isEditing = editing
             onEditingChanged(editing)
         }
-            .tint(.white)
-            .overlay {
-                GeometryReader { proxy in
-                    let span = max(range.upperBound - range.lowerBound, 1)
-                    let played = min(max((value - range.lowerBound) / span, 0), 1)
-                    let buffered = min(max(bufferedFraction, played), 1)
+        .tint(.white)
+        .overlay {
+            GeometryReader { proxy in
+                let span = max(range.upperBound - range.lowerBound, 1)
+                let played = min(max((value - range.lowerBound) / span, 0), 1)
+                let buffered = min(max(bufferedFraction, played), 1)
+                let horizontalInset: CGFloat = 10
+                let trackWidth = max(proxy.size.width - horizontalInset * 2, 0)
+                Capsule()
+                    .fill(.white.opacity(0.54))
+                    .frame(width: trackWidth * CGFloat(buffered - played), height: 3)
+                    .offset(x: horizontalInset + trackWidth * CGFloat(played), y: (proxy.size.height - 3) / 2)
+            }
+            .allowsHitTesting(false)
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { sliderWidth = proxy.size.width }
+                    .onValueChange(of: proxy.size.width) { sliderWidth = $0 }
+            }
+        }
+        .highPriorityGesture(
+            SpatialTapGesture()
+                .onEnded { tap in
+                    guard allowsTapSeeking, sliderWidth > 0 else { return }
                     let horizontalInset: CGFloat = 10
-                    let trackWidth = max(proxy.size.width - horizontalInset * 2, 0)
-                    Capsule()
-                        .fill(.white.opacity(0.48))
-                        .frame(width: trackWidth * CGFloat(buffered - played), height: 3)
-                        .offset(x: horizontalInset + trackWidth * CGFloat(played), y: (proxy.size.height - 3) / 2)
+                    let usableWidth = max(sliderWidth - horizontalInset * 2, 1)
+                    let fraction = min(max((tap.location.x - horizontalInset) / usableWidth, 0), 1)
+                    value = range.lowerBound
+                        + TimeInterval(fraction) * (range.upperBound - range.lowerBound)
+                    onEditingChanged(false)
                 }
-                .allowsHitTesting(false)
-            }
-            .background {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear { sliderWidth = proxy.size.width }
-                        .onValueChange(of: proxy.size.width) { sliderWidth = $0 }
-                }
-            }
-            .highPriorityGesture(
-                SpatialTapGesture()
-                    .onEnded { tap in
-                        guard allowsTapSeeking, sliderWidth > 0 else { return }
-                        let horizontalInset: CGFloat = 10
-                        let usableWidth = max(sliderWidth - horizontalInset * 2, 1)
-                        let fraction = min(max((tap.location.x - horizontalInset) / usableWidth, 0), 1)
-                        value = range.lowerBound
-                            + TimeInterval(fraction) * (range.upperBound - range.lowerBound)
-                        onEditingChanged(false)
-                    }
-            )
-            .scaleEffect(isEditing ? 1.015 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isEditing)
-            .accessibilityLabel(Text("播放进度"))
-            .accessibilityValue(Text("\(KSPlayerDisplayFormatter.time(value)) / \(KSPlayerDisplayFormatter.time(range.upperBound))"))
-            .accessibilityHint(allowsTapSeeking ? "点按或拖动调整播放进度" : "拖动调整播放进度")
+        )
+        .scaleEffect(isEditing ? 1.015 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isEditing)
+        .accessibilityLabel(Text("播放进度"))
+        .accessibilityValue(Text("\(KSPlayerDisplayFormatter.time(value)) / \(KSPlayerDisplayFormatter.time(range.upperBound))"))
+        .accessibilityHint(allowsTapSeeking ? "点按或拖动调整播放进度" : "拖动调整播放进度")
     }
 
     @State private var isEditing = false

@@ -181,7 +181,7 @@ struct KSPlayerIconButton: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(.ultraThinMaterial, in: Circle())
+                .background(Color.black.opacity(0.62), in: Circle())
                 .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
                 .contentShape(Circle())
         }

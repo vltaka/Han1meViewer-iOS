@@ -10,6 +10,20 @@ def source(path):
 
 
 class PlayerInteractionContracts(unittest.TestCase):
+    def test_restyled_controls_keep_center_play_lock_and_upward_menus(self):
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        view = source("iosApp/Player/KSPlayerView.swift")
+        self.assertIn("@Binding var isPlaybackLocked: Bool", controls)
+        self.assertIn('systemImage: isPlaybackLocked ? "lock.fill" : "lock.open"', controls)
+        self.assertIn('Image(systemName: isPlaying ? "pause.fill" : "play.fill")', controls)
+        self.assertIn(".allowsHitTesting(!isPlaybackLocked)", view)
+        self.assertIn("if showsControls && !isPlaybackLocked", view)
+        self.assertIn('KSPlayerIconButton(systemImage: "lock.fill", label: "解锁播放控制")', view)
+        menu = controls[controls.index("private struct KSPlayerAnchoredMenuButton:"):]
+        self.assertIn(".overlay(alignment: .bottomTrailing)", menu)
+        self.assertIn(".padding(.bottom, 50)", menu)
+        self.assertIn("onScheduleAutoHide()", controls[controls.index("private func dismissPopupMenu()"):])
+
     def test_progress_slider_retains_tap_seek_and_shared_commit_path(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         slider = controls[controls.index("private struct KSPlayerBufferedSlider:"):]
