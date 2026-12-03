@@ -204,10 +204,8 @@ struct KSPlayerView: View {
                     // both opening the menu AND toggling showsControls, so the
                     // controls (and the menu) immediately disappeared together.
                     // Now Button / Menu inside controlsOverlay handle their taps
-                    // first (they sit on top in z-order); taps on truly empty mask
-                    // areas fall through (gradient is allowsHitTesting(false), the
-                    // VStack has natural pass-through in gaps) and reach the video
-                    // layer's gestures below.
+                    // first (they sit on top in z-order); empty overlay gaps pass
+                    // through to the video layer's gestures below.
                     .modifier(
                         KSPlayerGestureModifier(
                             onDoubleTap: { handleDoubleTap(at: $0, in: proxy.size) },
@@ -223,12 +221,12 @@ struct KSPlayerView: View {
 
             if showsControls && !isPlaybackLocked {
                 controlsOverlay
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .identity : .opacity)
             }
 
             if isPlaybackLocked {
                 playbackUnlockOverlay
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .identity : .opacity)
                     .zIndex(3)
             }
 

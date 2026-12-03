@@ -26,8 +26,6 @@ struct KSPlayerControlsOverlay: View {
 
     var body: some View {
         ZStack {
-            controlContrastGradient
-
             VStack(spacing: 0) {
                 topBar
                 Spacer(minLength: 12)
@@ -44,42 +42,21 @@ struct KSPlayerControlsOverlay: View {
                 onScheduleAutoHide()
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 27, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 68, height: 68)
-                    .background(Color.black.opacity(0.58), in: Circle())
-                    .overlay { Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
-                    .shadow(color: .black.opacity(0.34), radius: 14, x: 0, y: 5)
+                    .frame(width: 56, height: 56)
+                    .ksPlayerLiquidGlass(in: Circle())
+                    .shadow(color: .black.opacity(0.14), radius: 8, x: 0, y: 3)
             }
             .buttonStyle(KSPlayerGlassButtonStyle())
             .accessibilityLabel(isPlaying ? "暂停" : "播放")
             .accessibilityHint("切换视频播放状态")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: activePopupMenu)
-    }
-
-    /// Subtle edge shading keeps white controls legible without a full-width
-    /// capsule or a slab of material behind the whole control group.
-    private var controlContrastGradient: some View {
-        VStack(spacing: 0) {
-            LinearGradient(
-                colors: [.black.opacity(0.55), .black.opacity(0.18), .clear],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 112)
-            Spacer(minLength: 0)
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.28), .black.opacity(0.68)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 160)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86),
+            value: activePopupMenu
+        )
     }
 
     private var topBar: some View {
@@ -282,10 +259,10 @@ private struct KSPlayerAnchoredMenuButton: View {
             }
             .font(.caption.weight(.semibold).monospacedDigit())
             .foregroundStyle(.white)
-            .padding(.horizontal, 13)
-            .frame(minWidth: 54, minHeight: 42)
-            .background(Color.black.opacity(0.68), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 48, minHeight: 32)
+            .ksPlayerLiquidGlass(in: Capsule())
+            .frame(minHeight: 44)
             .contentShape(Capsule())
         }
         .buttonStyle(KSPlayerGlassButtonStyle())
@@ -296,7 +273,11 @@ private struct KSPlayerAnchoredMenuButton: View {
             if isPresented {
                 popupMenu
                     .padding(.bottom, 50)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))
+                    )
                     .zIndex(5)
             }
         }
@@ -320,33 +301,19 @@ private struct KSPlayerAnchoredMenuButton: View {
                                 .font(.caption.weight(.bold))
                         }
                     }
-                    .font(.subheadline.weight(item.id == selectedID ? .semibold : .regular))
+                    .font(.footnote.weight(item.id == selectedID ? .semibold : .regular))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .background {
-                        if item.id == selectedID {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(.white.opacity(0.12))
-                        }
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(item.id == selectedID ? .isSelected : [])
             }
         }
-        .padding(7)
-        .frame(minWidth: 154, maxWidth: 212)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.black.opacity(0.92))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(.white.opacity(0.18), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 6)
-        }
+        .padding(6)
+        .frame(minWidth: 138, maxWidth: 188)
+        .ksPlayerLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

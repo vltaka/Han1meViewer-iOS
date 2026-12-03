@@ -6,16 +6,24 @@ struct KSPlayerGlassPanel: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(.black.opacity(0.22), in: shape)
-            .background(.ultraThinMaterial, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.22), lineWidth: 1) }
-            .shadow(color: .black.opacity(0.2), radius: 12, x: 0, y: 4)
+            .ksPlayerLiquidGlass(in: shape)
+            .shadow(color: .black.opacity(0.10), radius: 8, x: 0, y: 3)
     }
 }
 
 extension View {
     func ksPlayerGlassPanel(cornerRadius: CGFloat = 16) -> some View {
         modifier(KSPlayerGlassPanel(cornerRadius: cornerRadius))
+    }
+
+    @ViewBuilder
+    func ksPlayerLiquidGlass<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+                .overlay { shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.75) }
+        }
     }
 }
 
@@ -24,9 +32,12 @@ struct KSPlayerGlassButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.82 : 1)
-            .scaleEffect(reduceMotion || !configuration.isPressed ? 1 : 0.95)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .scaleEffect(reduceMotion || !configuration.isPressed ? 1 : 0.96)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72),
+                value: configuration.isPressed
+            )
     }
 }
 
@@ -178,16 +189,16 @@ struct KSPlayerIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .ksPlayerLiquidGlass(in: Circle())
                 .frame(width: 44, height: 44)
-                .background(Color.black.opacity(0.62), in: Circle())
-                .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(KSPlayerGlassButtonStyle())
         .accessibilityLabel(label)
-        .accessibilityHint("雙擊執行")
+        .accessibilityHint("双击执行")
     }
 }
 

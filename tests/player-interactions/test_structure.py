@@ -24,6 +24,23 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn(".padding(.bottom, 50)", menu)
         self.assertIn("onScheduleAutoHide()", controls[controls.index("private func dismissPopupMenu()"):])
 
+    def test_player_controls_use_compact_liquid_glass_without_slide_in(self):
+        chrome = source("iosApp/Player/KSPlayerChrome.swift")
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        view = source("iosApp/Player/KSPlayerView.swift")
+        self.assertIn("func ksPlayerLiquidGlass<S: Shape>(in shape: S)", chrome)
+        self.assertIn("if #available(iOS 26.0, *)", chrome)
+        self.assertIn("glassEffect(.regular, in: shape)", chrome)
+        self.assertIn("background(.ultraThinMaterial, in: shape)", chrome)
+        self.assertIn(".frame(width: 34, height: 34)", chrome)
+        self.assertIn(".frame(width: 44, height: 44)", chrome)
+        self.assertIn(".frame(width: 56, height: 56)", controls)
+        self.assertIn(".scale(scale: 0.96, anchor: .bottom)", controls)
+        self.assertNotIn(".move(edge: .bottom)", controls)
+        self.assertNotIn("Color.black.opacity(0.92)", controls)
+        self.assertNotIn("Color.black.opacity(0.62)", chrome)
+        self.assertIn(".transition(reduceMotion ? .identity : .opacity)", view)
+
     def test_progress_slider_retains_tap_seek_and_shared_commit_path(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         slider = controls[controls.index("private struct KSPlayerBufferedSlider:"):]
