@@ -184,6 +184,20 @@ jobs:
             tests/player-interactions/main.swift \
             -o "$RUNNER_TEMP/verify-player-interactions"
           "$RUNNER_TEMP/verify-player-interactions"
+          # Exercise the real coordinator against KSPlayer's synchronous
+          # state.willSet callback semantics, without loading a video engine.
+          swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
+            -emit-library -emit-module -module-name KSPlayer \
+            tests/player-interactions/KSPlayerStub.swift \
+            -emit-module-path "$RUNNER_TEMP/KSPlayer.swiftmodule" \
+            -o "$RUNNER_TEMP/libKSPlayer.dylib"
+          swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
+            -parse-as-library -I "$RUNNER_TEMP" -L "$RUNNER_TEMP" -lKSPlayer \
+            -Xlinker -rpath -Xlinker "$RUNNER_TEMP" \
+            iosApp/Player/KSPlayerPlaybackStateCoordinator.swift \
+            tests/player-interactions/playback-state.swift \
+            -o "$RUNNER_TEMP/verify-player-playback"
+          "$RUNNER_TEMP/verify-player-playback"
 
       - name: Build unsigned device app
         run: |

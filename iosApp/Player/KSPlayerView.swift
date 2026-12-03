@@ -44,6 +44,7 @@ struct KSPlayerView: View {
     @StateObject private var playbackState = KSPlayerPlaybackStateCoordinator()
     @State private var showsControls = true
     @State private var isPlaybackLocked = false
+    @State private var activeControlMenu: String?
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var isBoosted = false
     @State private var savedPlaybackRate: Float = 1.0
@@ -254,6 +255,15 @@ struct KSPlayerView: View {
                 onDiagnostics: logPlayerDiagnostics
             )
         )
+        .onValueChange(of: playbackState.isPlaying) { isPlaying in
+            if !isPlaying && !isPlaybackLocked {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    showsControls = true
+                }
+                onControlsVisibilityChanged(true)
+            }
+            scheduleAutoHide()
+        }
     }
 
     // MARK: - Playback coordination
@@ -303,7 +313,7 @@ struct KSPlayerView: View {
         let generation = pendingSeek.generation
         sliderValue = target
         isSliderEditing = false
-        coordinator.seek(time: target)
+        coordinator.playerLayer?.seek(time: target, autoPlay: playbackState.isPlaying) { _ in }
         pendingSeekTimeoutTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled,
@@ -402,7 +412,7 @@ struct KSPlayerView: View {
         AppLogger.log("gesture: tap controls=\(showsControls ? "show" : "hide")")
         logPlayerDiagnostics("controls-tap")
         onControlsVisibilityChanged(showsControls)
-        if showsControls { scheduleAutoHide() }
+        scheduleAutoHide()
     }
 
     private func handlePinchChanged() {
@@ -448,6 +458,8 @@ struct KSPlayerView: View {
 
     private func handlePlayerDisappear() {
         isPlaybackLocked = false
+        activeControlMenu = nil
+        playbackState.cancelPendingPlayback()
         cancelTransientGestures()
         hideControlsTask?.cancel()
         hideControlsTask = nil
@@ -720,7 +732,8 @@ struct KSPlayerView: View {
             },
             onSeekCommit: commitSeek,
             onCancelAutoHide: { hideControlsTask?.cancel() },
-            onScheduleAutoHide: scheduleAutoHide
+            onScheduleAutoHide: scheduleAutoHide,
+            activePopupMenu: $activeControlMenu
         )
     }
 
@@ -1001,7 +1014,6 @@ struct KSPlayerView: View {
     }
 
     private func togglePlayPause() {
-        guard let layer = coordinator.playerLayer else { return }
         let wasPlaying = playbackState.isPlaying
         AppLogger.log("gesture: toggle play/pause was=\(wasPlaying ? "playing" : "paused")")
         playbackActionFeedback = wasPlaying ? "已暂停" : "正在播放"
@@ -1013,13 +1025,8 @@ struct KSPlayerView: View {
                 playbackActionFeedback = nil
             }
         }
-        if wasPlaying {
-            statusObserver.setPlaybackRequested(false)
-            layer.pause()
-        } else {
-            statusObserver.setPlaybackRequested(true)
-            layer.play()
-        }
+        statusObserver.setPlaybackRequested(!wasPlaying)
+        playbackState.requestPlayback(!wasPlaying, layer: coordinator.playerLayer)
     }
 
     private func startBoost() {
@@ -1046,9 +1053,13 @@ struct KSPlayerView: View {
 
     private func scheduleAutoHide() {
         hideControlsTask?.cancel()
+        hideControlsTask = nil
+        guard showsControls, playbackState.isPlaying, !isPlaybackLocked,
+              !isSliderEditing, activeControlMenu == nil else { return }
         hideControlsTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 4_500_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, playbackState.isPlaying, !isPlaybackLocked,
+                  !isSliderEditing, activeControlMenu == nil else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                 showsControls = false
             }

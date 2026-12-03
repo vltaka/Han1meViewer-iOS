@@ -24,14 +24,18 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn(".padding(.bottom, 50)", menu)
         self.assertIn("onScheduleAutoHide()", controls[controls.index("private func dismissPopupMenu()"):])
 
-    def test_player_controls_use_compact_liquid_glass_without_slide_in(self):
+    def test_player_controls_are_unfilled_and_popups_use_clear_glass_without_slide_in(self):
         chrome = source("iosApp/Player/KSPlayerChrome.swift")
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         view = source("iosApp/Player/KSPlayerView.swift")
         self.assertIn("func ksPlayerLiquidGlass<S: Shape>(in shape: S)", chrome)
         self.assertIn("if #available(iOS 26.0, *)", chrome)
-        self.assertIn("glassEffect(.regular, in: shape)", chrome)
-        self.assertIn("background(.ultraThinMaterial, in: shape)", chrome)
+        self.assertIn("glassEffect(.clear, in: shape)", chrome)
+        self.assertNotIn("glassEffect(.regular", chrome)
+        self.assertNotIn("background(.ultraThinMaterial", chrome)
+        self.assertNotIn(".ksPlayerLiquidGlass(in: Circle())", chrome + controls)
+        self.assertNotIn(".ksPlayerLiquidGlass(in: Capsule())", controls)
+        self.assertNotIn(".buttonStyle(.borderedProminent)", chrome)
         self.assertIn(".frame(width: 34, height: 34)", chrome)
         self.assertIn(".frame(width: 44, height: 44)", chrome)
         self.assertIn(".frame(width: 56, height: 56)", controls)
@@ -40,6 +44,41 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertNotIn("Color.black.opacity(0.92)", controls)
         self.assertNotIn("Color.black.opacity(0.62)", chrome)
         self.assertIn(".transition(reduceMotion ? .identity : .opacity)", view)
+
+    def test_transparent_center_button_retains_the_whole_touch_target(self):
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        center = controls[controls.index('Image(systemName: isPlaying ?'):controls.index("private var topBar:")]
+        self.assertIn(".frame(width: 56, height: 56)\n                    .contentShape(Rectangle())", center)
+        self.assertIn("onTogglePlayPause()", controls)
+
+    def test_live_toggle_uses_manual_intent_and_cleans_up_deferred_startup(self):
+        view = source("iosApp/Player/KSPlayerView.swift")
+        toggle = view[view.index("private func togglePlayPause()"):view.index("private func startBoost()")]
+        self.assertIn("playbackState.requestPlayback(!wasPlaying, layer: coordinator.playerLayer)", toggle)
+        self.assertNotIn("guard let layer", toggle)
+        self.assertIn("playbackState.cancelPendingPlayback()", view)
+        workflow = source(".github/workflows/ios-app-build.yml")
+        self.assertIn("tests/player-interactions/playback-state.swift", workflow)
+        self.assertIn("iosApp/Player/KSPlayerPlaybackStateCoordinator.swift", workflow)
+
+    def test_seeking_does_not_force_paused_playback_to_resume(self):
+        view = source("iosApp/Player/KSPlayerView.swift")
+        commit = view[view.index("private func commitSeek("):view.index("private func handlePlayerState(")]
+        self.assertIn("seek(time: target, autoPlay: playbackState.isPlaying)", commit)
+        self.assertNotIn("coordinator.seek(time:", commit)
+
+    def test_auto_hide_respects_pause_lock_slider_and_open_menus(self):
+        view = source("iosApp/Player/KSPlayerView.swift")
+        hide = view[view.index("private func scheduleAutoHide()"):]
+        self.assertIn("guard showsControls, playbackState.isPlaying, !isPlaybackLocked", hide)
+        self.assertIn("!isSliderEditing, activeControlMenu == nil", hide)
+        self.assertIn(".onValueChange(of: playbackState.isPlaying)", view)
+
+    def test_popup_outside_tap_dismisses_before_toggling_video_controls(self):
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        self.assertIn("@Binding var activePopupMenu: String?", controls)
+        self.assertIn(".onTapGesture { dismissPopupMenu() }", controls)
+        self.assertIn("activePopupMenu: $activeControlMenu", source("iosApp/Player/KSPlayerView.swift"))
 
     def test_progress_slider_retains_tap_seek_and_shared_commit_path(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")

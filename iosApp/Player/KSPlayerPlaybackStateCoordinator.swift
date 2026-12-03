@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import KSPlayer
 
@@ -12,19 +13,47 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
     private var hasAppliedResumeSeek = false
     private var naturalSizeReported = false
     private var autoPlayApplied = false
+    private var pendingPlaybackRequest: Bool?
+    private var initialPlaybackTask: Task<Void, Never>?
     private var stateLogBudget = 0
 
     func resetForMount() {
+        cancelPendingPlayback()
         autoPlayApplied = false
         stateLogBudget = 8
     }
 
     func beginMediaTransition() {
+        cancelPendingPlayback()
         hasReachedStartPlayTime = false
         hasAppliedResumeSeek = false
         naturalSizeReported = false
         autoPlayApplied = false
+        isPlaying = false
         stateLogBudget = 8
+    }
+
+    func cancelPendingPlayback() {
+        initialPlaybackTask?.cancel()
+        initialPlaybackTask = nil
+        pendingPlaybackRequest = nil
+    }
+
+    /// A user command always takes precedence over the source's initial autoplay
+    /// setting. Keep early taps until a player layer becomes available.
+    func requestPlayback(_ shouldPlay: Bool, layer: KSPlayerLayer?) {
+        cancelPendingPlayback()
+        autoPlayApplied = true
+        isPlaying = shouldPlay
+        guard let layer else {
+            pendingPlaybackRequest = shouldPlay
+            return
+        }
+        if shouldPlay {
+            layer.play()
+        } else {
+            layer.pause()
+        }
     }
 
     func handleProgress(
@@ -36,9 +65,12 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
     ) {
         guard current.isFinite, current >= 0 else { return }
 
-        if savedSeconds > 1, !hasAppliedResumeSeek, total > 1.5 {
-            player.seek(time: savedSeconds)
+        if savedSeconds > 1, !hasAppliedResumeSeek, total > 1.5,
+           let layer = player.playerLayer {
+            // Coordinator.seek(time:) unconditionally uses isSeekedAutoPlay.
+            // Restoring a position must preserve a deliberate pause instead.
             hasAppliedResumeSeek = true
+            layer.seek(time: savedSeconds, autoPlay: isPlaying) { _ in }
             return
         }
 
@@ -65,23 +97,41 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
             AppLogger.log("player state=\(state) isPlaying=\(state.isPlaying)")
         }
 
-        // Set before play/pause because KSPlayer synchronously re-enters its
-        // state callback while changing from bufferFinished.
-        if !autoPlayApplied, state == .bufferFinished {
+        if state == .paused || state == .error || state == .playedToTheEnd {
+            cancelPendingPlayback()
+        }
+        isPlaying = pendingPlaybackRequest ?? state.isPlaying
+
+        if let requested = pendingPlaybackRequest,
+           state == .readyToPlay || state == .bufferFinished {
+            pendingPlaybackRequest = nil
+            enqueueInitialPlayback(requested, layer: layer)
+        } else if !autoPlayApplied, state == .bufferFinished {
             autoPlayApplied = true
-            AppLogger.log("autoplay enforced: \(autoPlay ? "play" : "pause")")
-            if autoPlay {
-                layer.play()
-            } else {
-                layer.pause()
-            }
+            enqueueInitialPlayback(autoPlay, layer: layer)
         }
 
-        isPlaying = state.isPlaying
         let size = layer.player.naturalSize
         if !naturalSizeReported, size.width > 0, size.height > 0 {
             naturalSizeReported = true
             onNaturalSize(size)
+        }
+    }
+
+    private func enqueueInitialPlayback(_ shouldPlay: Bool, layer: KSPlayerLayer) {
+        initialPlaybackTask?.cancel()
+        // KSPlayer invokes delegates from state.willSet. Calling play/pause
+        // synchronously here lets that older state overwrite the nested command.
+        initialPlaybackTask = Task { @MainActor [weak self, weak layer] in
+            guard !Task.isCancelled, let self, let layer else { return }
+            self.initialPlaybackTask = nil
+            self.isPlaying = shouldPlay
+            AppLogger.log("autoplay enforced: \(shouldPlay ? "play" : "pause")")
+            if shouldPlay {
+                layer.play()
+            } else {
+                layer.pause()
+            }
         }
     }
 }

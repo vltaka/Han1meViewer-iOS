@@ -19,10 +19,13 @@ extension View {
     @ViewBuilder
     func ksPlayerLiquidGlass<S: Shape>(in shape: S) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: shape)
+            glassEffect(.clear, in: shape)
         } else {
-            background(.ultraThinMaterial, in: shape)
-                .overlay { shape.stroke(.white.opacity(0.18), lineWidth: 0.75) }
+            // Keep older systems transparent too; material adds a visible gray fill.
+            overlay {
+                shape.stroke(.white.opacity(0.18), lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -86,11 +89,13 @@ struct KSPlayerErrorHUD: View {
                 .foregroundStyle(.white.opacity(0.8))
                 .lineLimit(3)
                 .multilineTextAlignment(.center)
-            Button("重试", action: onRetry)
-                .buttonStyle(.borderedProminent)
-                .tint(.white)
-                .foregroundStyle(.black)
-                .frame(minHeight: 44)
+            Button(action: onRetry) {
+                Text("重试")
+                    .font(.headline)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(KSPlayerGlassButtonStyle())
         }
         .foregroundStyle(.white)
         .frame(maxWidth: 280)
@@ -192,9 +197,9 @@ struct KSPlayerIconButton: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .ksPlayerLiquidGlass(in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
         }
         .buttonStyle(KSPlayerGlassButtonStyle())
         .accessibilityLabel(label)

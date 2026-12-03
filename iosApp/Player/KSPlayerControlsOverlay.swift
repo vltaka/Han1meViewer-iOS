@@ -22,10 +22,16 @@ struct KSPlayerControlsOverlay: View {
     let onCancelAutoHide: () -> Void
     let onScheduleAutoHide: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var activePopupMenu: String?
+    @Binding var activePopupMenu: String?
 
     var body: some View {
         ZStack {
+            if activePopupMenu != nil {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissPopupMenu() }
+            }
+
             VStack(spacing: 0) {
                 topBar
                 Spacer(minLength: 12)
@@ -35,6 +41,7 @@ struct KSPlayerControlsOverlay: View {
             .padding(.top, 12)
             .padding(.bottom, 14)
             .foregroundStyle(.white)
+            .zIndex(1)
 
             Button {
                 dismissPopupMenu()
@@ -45,8 +52,8 @@ struct KSPlayerControlsOverlay: View {
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 56, height: 56)
-                    .ksPlayerLiquidGlass(in: Circle())
-                    .shadow(color: .black.opacity(0.14), radius: 8, x: 0, y: 3)
+                    .contentShape(Rectangle())
+                    .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
             }
             .buttonStyle(KSPlayerGlassButtonStyle())
             .accessibilityLabel(isPlaying ? "暂停" : "播放")
@@ -261,9 +268,9 @@ private struct KSPlayerAnchoredMenuButton: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .frame(minWidth: 48, minHeight: 32)
-            .ksPlayerLiquidGlass(in: Capsule())
             .frame(minHeight: 44)
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
+            .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
         }
         .buttonStyle(KSPlayerGlassButtonStyle())
         .accessibilityLabel(accessibilityLabel)
