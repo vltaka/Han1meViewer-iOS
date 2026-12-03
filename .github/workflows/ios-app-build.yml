@@ -174,6 +174,17 @@ jobs:
             -o "$RUNNER_TEMP/verify-logger-export"
           "$RUNNER_TEMP/verify-logger-export"
 
+      - name: Verify player interaction state
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -m unittest discover -s tests/player-interactions -p 'test_*.py' -v
+          swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
+            iosApp/Player/KSPlayerInteractionSupport.swift \
+            tests/player-interactions/main.swift \
+            -o "$RUNNER_TEMP/verify-player-interactions"
+          "$RUNNER_TEMP/verify-player-interactions"
+
       - name: Build unsigned device app
         run: |
           # Stamp the IPA with a dev marker + short commit hash so the

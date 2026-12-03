@@ -1,0 +1,75 @@
+"""Source-level contracts for the SwiftUI player interaction layer."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def source(path):
+    return (ROOT / path).read_text()
+
+
+class PlayerInteractionContracts(unittest.TestCase):
+    def test_progress_slider_retains_tap_seek_and_shared_commit_path(self):
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        slider = controls[controls.index("private struct KSPlayerBufferedSlider:"):]
+        self.assertIn("SpatialTapGesture()", slider)
+        self.assertIn(".highPriorityGesture(", slider)
+        self.assertIn("guard allowsTapSeeking, sliderWidth > 0", slider)
+        self.assertIn("value = range.lowerBound", slider)
+        self.assertIn("onEditingChanged(false)", slider)
+        self.assertIn("onSeekCommit(sliderValue)", controls)
+        view = source("iosApp/Player/KSPlayerView.swift")
+        self.assertIn("onSeekCommit: commitSeek", view)
+
+    def test_seek_guard_waits_for_consecutive_confirmation_and_times_out(self):
+        support = source("iosApp/Player/KSPlayerInteractionSupport.swift")
+        view = source("iosApp/Player/KSPlayerView.swift")
+        self.assertIn("requiredConfirmations: Int = 2", support)
+        self.assertIn("pendingSeek.shouldIgnoreProgress(boundedCurrent)", view)
+        self.assertIn("pendingSeek.generation == generation", view)
+        self.assertIn("2_500_000_000", view)
+
+    def test_gesture_classifier_is_used_by_live_player(self):
+        support = source("iosApp/Player/KSPlayerInteractionSupport.swift")
+        view = source("iosApp/Player/KSPlayerView.swift")
+        self.assertIn("gestureSlop: CGFloat = 12", support)
+        self.assertIn("KSPlayerGestureClassifier.decision(translationX: dx, translationY: dy)", view)
+        self.assertIn("swipeOriginTranslation", view)
+
+    def test_all_transient_playback_feedback_uses_the_top_slot(self):
+        view = source("iosApp/Player/KSPlayerView.swift")
+        layer = view[view.index("private var topFeedbackLayer:"):view.index("// MARK: - Network speed sampling")]
+        for text in (
+            "KSPlayerSeekHUD", "KSPlayerValueHUD", "physicalVolumeHUD",
+            "playbackActionFeedback", "boostHint", "KSPlayerQualityNotice", "loadingHUD",
+        ):
+            with self.subTest(feedback=text):
+                self.assertIn(text, layer)
+        self.assertIn(".padding(.top, isFullscreen ? 64 : 58)", layer)
+
+    def test_pinch_does_not_leave_tap_suppression_stuck(self):
+        gesture = source("iosApp/Player/KSPlayerGestureModifier.swift")
+        self.assertIn("consumeTapEligibility()", gesture)
+        self.assertIn("movementExceededTapSlop = true", gesture)
+        self.assertIn("onPinchEnded(value)", gesture)
+        self.assertIn("movementExceededTapSlop = false", gesture)
+
+    def test_volume_step_is_explicitly_best_effort_over_observed_system_changes(self):
+        support = source("iosApp/Player/KSPlayerInteractionSupport.swift")
+        view = source("iosApp/Player/KSPlayerView.swift")
+        controller = source("iosApp/Core/System/SystemVolumeController.swift")
+        self.assertIn("static let defaultStep: Float = 0.05", support)
+        self.assertIn("AVAudioSession.sharedInstance().outputVolume", controller)
+        self.assertIn("player output-volume change normalized", view)
+        self.assertIn("routeChangeNotification", source("iosApp/Player/KSPlayerLifecycleModifier.swift"))
+        self.assertIn("handleAudioRouteChanged", view)
+
+    def test_initial_volume_observation_does_not_emit_a_false_hud_event(self):
+        lifecycle = source("iosApp/Player/KSPlayerLifecycleModifier.swift")
+        self.assertIn(".onValueChange(of: volumeObserver.changeTick)", lifecycle)
+        self.assertNotIn(".onReceive(volumeObserver.$changeTick)", lifecycle)
+
+
+if __name__ == "__main__":
+    unittest.main()

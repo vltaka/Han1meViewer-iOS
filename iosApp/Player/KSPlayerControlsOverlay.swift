@@ -17,39 +17,58 @@ struct KSPlayerControlsOverlay: View {
     let onBack: () -> Void
     let onTogglePlayPause: () -> Void
     let onSelectSource: (VideoPlaybackSourceRow) -> Void
+    let onSeekCommit: (TimeInterval) -> Void
     let onCancelAutoHide: () -> Void
     let onScheduleAutoHide: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            Spacer()
-            bottomBar
+        ZStack {
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 12)
+                bottomPanel
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
+            Button {
+                onTogglePlayPause()
+                onScheduleAutoHide()
+            } label: {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 27, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 72, height: 72)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay { Circle().strokeBorder(.white.opacity(0.32), lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.24), radius: 14, x: 0, y: 5)
+            }
+            .buttonStyle(KSPlayerGlassButtonStyle())
+            .accessibilityLabel(isPlaying ? "暂停" : "播放")
+            .accessibilityHint("切换视频播放状态")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isPlaying)
     }
 
     private var topBar: some View {
         HStack(spacing: 8) {
             KSPlayerIconButton(systemImage: "chevron.left", label: isFullscreen ? "退出全屏" : "返回") {
                 if isFullscreen {
-                    withAnimation(.easeInOut(duration: 0.25)) { isFullscreen = false }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen = false }
                 } else {
                     onBack()
                 }
             }
-            if isFullscreen {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading, 4)
-            }
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
+                .padding(.leading, 2)
             Spacer(minLength: 8)
             KSPlayerIconButton(
                 systemImage: coordinator.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
@@ -63,27 +82,51 @@ struct KSPlayerControlsOverlay: View {
                     : "rectangle.arrowtriangle.2.outward",
                 label: coordinator.isScaleAspectFill ? "适配" : "填充"
             ) {
-                coordinator.isScaleAspectFill.toggle()
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                    coordinator.isScaleAspectFill.toggle()
+                }
             }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .ksPlayerGlassPanel(cornerRadius: 22)
     }
 
-    private var bottomBar: some View {
-        let total = max(TimeInterval(coordinator.timemodel.totalTime), 1)
-        return HStack(spacing: 10) {
-            KSPlayerIconButton(
-                systemImage: isPlaying ? "pause.fill" : "play.fill",
-                label: isPlaying ? "暂停" : "播放"
-            ) {
-                onTogglePlayPause()
-                onScheduleAutoHide()
+    private var bottomPanel: some View {
+        VStack(spacing: 4) {
+            progressRow
+            HStack(spacing: 8) {
+                KSPlayerIconButton(
+                    systemImage: isPlaying ? "pause.fill" : "play.fill",
+                    label: isPlaying ? "暂停" : "播放"
+                ) {
+                    onTogglePlayPause()
+                    onScheduleAutoHide()
+                }
+                Spacer(minLength: 4)
+                playbackRateMenu
+                if playbackSources.count > 1 { qualityMenu }
+                KSPlayerIconButton(
+                    systemImage: isFullscreen
+                        ? "arrow.down.right.and.arrow.up.left"
+                        : "arrow.up.left.and.arrow.down.right",
+                    label: isFullscreen ? "退出全屏" : "全屏"
+                ) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                        isFullscreen.toggle()
+                    }
+                    onScheduleAutoHide()
+                }
             }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .ksPlayerGlassPanel(cornerRadius: 20)
+    }
 
-            Text(KSPlayerDisplayFormatter.time(sliderValue))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
-
+    private var progressRow: some View {
+        let total = max(TimeInterval(coordinator.timemodel.totalTime), 1)
+        return VStack(spacing: 0) {
             KSPlayerBufferedSlider(
                 value: $sliderValue,
                 range: 0...total,
@@ -95,44 +138,21 @@ struct KSPlayerControlsOverlay: View {
                         onCancelAutoHide()
                     } else {
                         isSliderEditing = false
-                        coordinator.seek(time: sliderValue)
+                        onSeekCommit(sliderValue)
                         onScheduleAutoHide()
                     }
                 }
             )
-            .frame(maxWidth: .infinity)
-            .onAppear {
-                if !isSliderEditing {
-                    sliderValue = TimeInterval(coordinator.timemodel.currentTime)
-                }
+            .frame(height: 30)
+            HStack {
+                Text(KSPlayerDisplayFormatter.time(sliderValue))
+                Spacer()
+                Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
             }
-            .onReceive(coordinator.timemodel.$currentTime) { newTime in
-                guard !isSliderEditing else { return }
-                let asTime = TimeInterval(newTime)
-                if abs(asTime - sliderValue) > 0.5 {
-                    sliderValue = asTime
-                }
-            }
-
-            Text(KSPlayerDisplayFormatter.time(TimeInterval(coordinator.timemodel.totalTime)))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.8), radius: 2, x: 0, y: 1)
-
-            playbackRateMenu
-
-            if playbackSources.count > 1 {
-                qualityMenu
-            }
-
-            KSPlayerIconButton(
-                systemImage: isFullscreen
-                    ? "arrow.down.right.and.arrow.up.left"
-                    : "arrow.up.left.and.arrow.down.right",
-                label: isFullscreen ? "退出全屏" : "全屏"
-            ) {
-                withAnimation(.easeInOut(duration: 0.25)) { isFullscreen.toggle() }
-            }
+            .font(.caption2.monospacedDigit().weight(.medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("播放时间")
         }
     }
 
@@ -142,19 +162,19 @@ struct KSPlayerControlsOverlay: View {
                 Button {
                     coordinator.playbackRate = rate
                     savedPlaybackRate = rate
+                    onScheduleAutoHide()
                 } label: {
                     HStack {
                         Text(KSPlayerDisplayFormatter.rate(rate))
                         Spacer()
-                        if abs(coordinator.playbackRate - rate) < 0.01 {
-                            Image(systemName: "checkmark")
-                        }
+                        if abs(coordinator.playbackRate - rate) < 0.01 { Image(systemName: "checkmark") }
                     }
                 }
             }
         } label: {
-            menuLabel(KSPlayerDisplayFormatter.rate(coordinator.playbackRate))
+            menuLabel(KSPlayerDisplayFormatter.rate(coordinator.playbackRate), label: "播放速度")
         }
+        .simultaneousGesture(TapGesture().onEnded { onCancelAutoHide() })
     }
 
     private var qualityMenu: some View {
@@ -162,29 +182,32 @@ struct KSPlayerControlsOverlay: View {
             ForEach(playbackSources) { source in
                 Button {
                     onSelectSource(source)
+                    onScheduleAutoHide()
                 } label: {
                     HStack {
                         Text(source.label)
                         Spacer()
-                        if activeSource?.id == source.id {
-                            Image(systemName: "checkmark")
-                        }
+                        if activeSource?.id == source.id { Image(systemName: "checkmark") }
                     }
                 }
             }
         } label: {
-            menuLabel(activeSource?.label ?? "画质")
+            menuLabel(activeSource?.label ?? "画质", label: "画质")
         }
+        .simultaneousGesture(TapGesture().onEnded { onCancelAutoHide() })
     }
 
-    private func menuLabel(_ text: String) -> some View {
+    private func menuLabel(_ text: String, label: String) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.white)
-            .frame(minWidth: 38)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 4))
+            .lineLimit(1)
+            .frame(minWidth: 46, minHeight: 44)
+            .padding(.horizontal, 7)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
+            .contentShape(Capsule())
+            .accessibilityLabel(label)
     }
 }
 
@@ -194,10 +217,13 @@ private struct KSPlayerBufferedSlider: View {
     let bufferedFraction: Double
     let allowsTapSeeking: Bool
     let onEditingChanged: (Bool) -> Void
-    @State private var sliderWidth: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
+        Slider(value: $value, in: range) { editing in
+            isEditing = editing
+            onEditingChanged(editing)
+        }
             .tint(.white)
             .overlay {
                 GeometryReader { proxy in
@@ -206,17 +232,10 @@ private struct KSPlayerBufferedSlider: View {
                     let buffered = min(max(bufferedFraction, played), 1)
                     let horizontalInset: CGFloat = 10
                     let trackWidth = max(proxy.size.width - horizontalInset * 2, 0)
-
                     Capsule()
                         .fill(.white.opacity(0.48))
-                        .frame(
-                            width: trackWidth * CGFloat(buffered - played),
-                            height: 3
-                        )
-                        .offset(
-                            x: horizontalInset + trackWidth * CGFloat(played),
-                            y: (proxy.size.height - 3) / 2
-                        )
+                        .frame(width: trackWidth * CGFloat(buffered - played), height: 3)
+                        .offset(x: horizontalInset + trackWidth * CGFloat(played), y: (proxy.size.height - 3) / 2)
                 }
                 .allowsHitTesting(false)
             }
@@ -227,13 +246,10 @@ private struct KSPlayerBufferedSlider: View {
                         .onValueChange(of: proxy.size.width) { sliderWidth = $0 }
                 }
             }
-            .simultaneousGesture(
+            .highPriorityGesture(
                 SpatialTapGesture()
                     .onEnded { tap in
                         guard allowsTapSeeking, sliderWidth > 0 else { return }
-                        // KSPlayer's UIKit KSSlider follows the same model:
-                        // convert the tap's local x-position to a normalized
-                        // progress value, then finish a seek operation.
                         let horizontalInset: CGFloat = 10
                         let usableWidth = max(sliderWidth - horizontalInset * 2, 1)
                         let fraction = min(max((tap.location.x - horizontalInset) / usableWidth, 0), 1)
@@ -242,6 +258,13 @@ private struct KSPlayerBufferedSlider: View {
                         onEditingChanged(false)
                     }
             )
+            .scaleEffect(isEditing ? 1.015 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isEditing)
             .accessibilityLabel(Text("播放进度"))
+            .accessibilityValue(Text("\(KSPlayerDisplayFormatter.time(value)) / \(KSPlayerDisplayFormatter.time(range.upperBound))"))
+            .accessibilityHint(allowsTapSeeking ? "点按或拖动调整播放进度" : "拖动调整播放进度")
     }
+
+    @State private var isEditing = false
+    @State private var sliderWidth: CGFloat = 0
 }

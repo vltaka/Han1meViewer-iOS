@@ -27,6 +27,12 @@ final class SystemVolumeObserver: ObservableObject {
     @Published private(set) var changeTick: UInt64 = 0
 
     private var observation: NSKeyValueObservation?
+    private var suppressChangesUntil = Date.distantPast
+
+    func refreshOutputVolume(_ value: Float, suppressChangesFor duration: TimeInterval = 0.5) {
+        outputVolume = max(0, min(1, value.isFinite ? value : 0))
+        suppressChangesUntil = Date().addingTimeInterval(max(0, duration))
+    }
 
     func start() {
         guard observation == nil else { return }
@@ -42,6 +48,7 @@ final class SystemVolumeObserver: ObservableObject {
             // KVO callbacks aren't guaranteed on the main thread; hop back.
             Task { @MainActor [self] in
                 self.outputVolume = new
+                guard Date() >= self.suppressChangesUntil else { return }
                 self.changeTick &+= 1
             }
         }

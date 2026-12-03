@@ -15,9 +15,16 @@ import UIKit
 /// ref-counted: `acquire()` mounts the hidden view, `release()` unmounts it.
 /// `KSPlayerView` calls acquire on `.onAppear` and release on `.onDisappear`.
 @MainActor
+enum SystemVolumeWriteSource {
+    case gesture
+    case normalization
+}
+
+@MainActor
 enum SystemVolumeController {
     private static var volumeView: MPVolumeView?
     private static var refCount = 0
+    private static var pendingProgrammaticWrites: [(value: Float, source: SystemVolumeWriteSource, date: Date)] = []
 
     /// Increment the active-player count and mount the hidden volume view if
     /// this is the first acquirer.
@@ -74,14 +81,49 @@ enum SystemVolumeController {
         AVAudioSession.sharedInstance().outputVolume
     }
 
-    /// Programmatically set the system output volume in [0, 1]. No-op if no
-    /// caller has currently acquired the controller (slider unavailable).
+    /// Programmatic writes are tagged so the observer can distinguish its own
+    /// slider updates from other output-volume changes. `setVolume` remains the
+    /// gesture-facing API for compatibility.
     static func setVolume(_ value: Float) {
+        setVolume(value, source: .gesture)
+    }
+
+    static func setNormalizedVolume(_ value: Float) {
+        setVolume(value, source: .normalization)
+    }
+
+    private static func setVolume(_ value: Float, source: SystemVolumeWriteSource) {
         guard volumeView != nil else { return }
+        let target = max(0, min(1, value.isFinite ? value : 0))
         // Apple recommends dispatching to the next runloop so MPVolumeView
         // has a chance to lay out its private subviews on first use.
         DispatchQueue.main.async {
-            slider?.value = max(0, min(1, value))
+            guard let slider else { return }
+            let now = Date()
+            pendingProgrammaticWrites.removeAll { now.timeIntervalSince($0.date) > 2 }
+            pendingProgrammaticWrites.append((target, source, now))
+            if pendingProgrammaticWrites.count > 16 {
+                pendingProgrammaticWrites.removeFirst(pendingProgrammaticWrites.count - 16)
+            }
+            slider.value = target
         }
+    }
+
+    /// Consume a KVO value caused by one of our own `MPVolumeView` writes.
+    /// The match is intentionally tolerant because output routes can quantize
+    /// the requested value. `nil` means the change was not recognized.
+    static func consumeProgrammaticUpdate(_ observedValue: Float) -> SystemVolumeWriteSource? {
+        let now = Date()
+        pendingProgrammaticWrites.removeAll { now.timeIntervalSince($0.date) > 2 }
+        guard let index = pendingProgrammaticWrites.firstIndex(where: {
+            abs($0.value - observedValue) <= 0.025
+        }) else { return nil }
+        let source = pendingProgrammaticWrites[index].source
+        pendingProgrammaticWrites.removeFirst(index + 1)
+        return source
+    }
+
+    static func clearPendingProgrammaticWrites() {
+        pendingProgrammaticWrites.removeAll()
     }
 }

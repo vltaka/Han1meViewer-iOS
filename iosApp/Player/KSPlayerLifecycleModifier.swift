@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,7 @@ struct KSPlayerLifecycleModifier: ViewModifier {
     let onDisappear: () -> Void
     let onWaitingChanged: (Bool) -> Void
     let onPhysicalVolumeChanged: () -> Void
+    let onAudioRouteChanged: () -> Void
     let onScenePhaseChanged: (ScenePhase) -> Void
     let onDiagnostics: (String) -> Void
 
@@ -30,8 +32,11 @@ struct KSPlayerLifecycleModifier: ViewModifier {
                 logLifecycle("scene-phase")
                 onScenePhaseChanged(phase)
             }
-            .onReceive(volumeObserver.$changeTick) { _ in
+            .onValueChange(of: volumeObserver.changeTick) { _ in
                 onPhysicalVolumeChanged()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
+                onAudioRouteChanged()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
                 logLifecycle("screen-capture-change")
