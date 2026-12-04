@@ -89,11 +89,14 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn("maxHeight: menuMaxHeight", controls)
         self.assertIn("220 * scale, maxHeight", controls)
 
-    def test_player_status_chrome_preserves_content_theme_and_restores_on_exit(self):
+    def test_legacy_player_status_chrome_preserves_content_theme_and_restores_on_exit(self):
         appearance = source("iosApp/Core/System/PlayerStatusBarAppearance.swift")
         app = source("iosApp/App/Han1meViewerApp.swift")
         self.assertIn(".modifier(AppContentAppearanceScope())", app)
         self.assertIn(r".environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)", appearance)
+        # Modern status-bar contrast must not inherit the legacy dark override.
+        self.assertIn("if #unavailable(iOS 26.0) {\n                        LegacyPlayerStatusBarStyleBridge()\n                    }", appearance)
+        self.assertEqual(appearance.count("LegacyPlayerStatusBarStyleBridge()"), 1)
         self.assertIn("page.overrideUserInterfaceStyle = .dark", appearance)
         self.assertIn("page.overrideUserInterfaceStyle = originalStyle", appearance)
         exit_handler = appearance[appearance.index("override func viewWillDisappear"):appearance.index("func applyAppearanceIfVisible")]

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-// Capture the app's appearance above NavigationStack. A playback destination
-// can then request light system status text without recoloring its content.
+// Capture the app's appearance above NavigationStack. The legacy playback
+// status-bar workaround can then preserve the content's original theme.
 private struct AppContentColorSchemeKey: EnvironmentKey {
     static let defaultValue: ColorScheme? = nil
 }
@@ -46,15 +46,22 @@ private struct PlayerStatusBarAppearance: ViewModifier {
                 // Extend the actual page, not a colored status-bar overlay.
                 // Read the inset above this modifier so controls can still avoid it.
                 .ignoresSafeArea(.container, edges: isFullscreen ? .all : .top)
-                .background(PlayerStatusBarStyleBridge())
+                .background {
+                    // iOS 26 adapts the default status bar to the content below it.
+                    // Do not give its UIKit owner a conflicting dark appearance
+                    // while the visible SwiftUI page can still be light.
+                    if #unavailable(iOS 26.0) {
+                        LegacyPlayerStatusBarStyleBridge()
+                    }
+                }
         }
     }
 }
 
-/// With the navigation bar hidden, its toolbar color scheme cannot reliably
-/// set status text. Give only the pushed page's UIKit controller a dark chrome
-/// appearance; the SwiftUI content keeps the app appearance captured above.
-private struct PlayerStatusBarStyleBridge: UIViewControllerRepresentable {
+/// Before iOS 26, a hidden navigation bar cannot reliably set status text
+/// through its toolbar color scheme. Restrict this dark-chrome workaround to
+/// those systems; modern status-bar adaptation keeps the page's native traits.
+private struct LegacyPlayerStatusBarStyleBridge: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> StatusBarStyleController {
         StatusBarStyleController()
     }
