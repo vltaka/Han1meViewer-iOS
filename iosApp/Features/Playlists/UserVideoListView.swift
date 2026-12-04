@@ -5,6 +5,7 @@ struct UserVideoListView: View {
     @StateObject private var viewModel: UserVideoListViewModel
     private let title: String
     private let emptyMessage: String
+    private let hideTabBarWhenShown: Bool
     private let videoFeature: VideoFeature
     private let commentFeature: CommentFeature
     @AppStorage private var layout: String
@@ -19,10 +20,12 @@ struct UserVideoListView: View {
         emptyMessage: String,
         feature: UserVideoListFeature,
         environment: SharedAppEnvironment,
-        persistenceKey: String
+        persistenceKey: String,
+        hideTabBarWhenShown: Bool = true
     ) {
         self.title = title
         self.emptyMessage = emptyMessage
+        self.hideTabBarWhenShown = hideTabBarWhenShown
         self.videoFeature = environment.videoFeature()
         self.commentFeature = environment.commentFeature()
         _viewModel = StateObject(wrappedValue: UserVideoListViewModel(feature: feature))
@@ -37,10 +40,12 @@ struct UserVideoListView: View {
         emptyMessage: String,
         feature: PlaylistVideoListFeature,
         environment: SharedAppEnvironment,
-        persistenceKey: String? = nil
+        persistenceKey: String? = nil,
+        hideTabBarWhenShown: Bool = true
     ) {
         self.title = title
         self.emptyMessage = emptyMessage
+        self.hideTabBarWhenShown = hideTabBarWhenShown
         self.videoFeature = environment.videoFeature()
         self.commentFeature = environment.commentFeature()
         _viewModel = StateObject(wrappedValue: UserVideoListViewModel(feature: feature))
@@ -68,7 +73,7 @@ struct UserVideoListView: View {
                 }
         }
         .navigationTitle(title)
-        .hidesTabBarOnAppear()
+        .hidesTabBarOnAppear(hideTabBarWhenShown)
         .refreshable { await viewModel.refresh() }
         .task { viewModel.loadIfNeeded() }
         .onDisappear { viewModel.cancelLoading() }

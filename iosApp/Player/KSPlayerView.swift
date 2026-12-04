@@ -51,6 +51,8 @@ struct KSPlayerView: View {
     @State private var displayMode: KSPlayerDisplayMode = .fit
     @AppStorage("player_lock_position") private var storedLockPosition = KSPlayerLockPosition.bottomLeft.rawValue
     @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
+    @AppStorage("player_transport_position") private var playerTransportPosition = KSPlayerTransportPosition.center.rawValue
+    @AppStorage("player_double_tap_center_width") private var doubleTapCenterWidth = KSPlayerDoubleTapZones.defaultCenterWidth
     @AppStorage("player_control_scale") private var storedControlScale = 1.0
     @AppStorage("player_transport_control_scale") private var storedTransportScale = 1.0
     @AppStorage("player_control_viewport") private var storedControlViewport = ""
@@ -451,11 +453,11 @@ struct KSPlayerView: View {
         if isBoosted { endBoost() }
         guard size.width > 0 else { return }
 
-        // Preserve the player's original double-tap play/pause behaviour when
-        // side seeking is disabled. When it is enabled, reserve the middle
-        // third for play/pause and use only the outer thirds for seeking.
-        let tappedMiddle = location.x >= size.width / 3
-            && location.x <= size.width * 2 / 3
+        let tappedMiddle = KSPlayerDoubleTapZones.isInCenter(
+            x: Double(location.x),
+            width: Double(size.width),
+            centerWidth: doubleTapCenterWidth
+        )
         if !doubleTapSeeking || tappedMiddle {
             togglePlayPause()
             scheduleAutoHide()
@@ -466,7 +468,11 @@ struct KSPlayerView: View {
         guard total > 0 else { return }
 
         let current = TimeInterval(coordinator.timemodel.currentTime)
-        let tappedLeftSide = location.x < size.width / 3
+        let tappedLeftSide = KSPlayerDoubleTapZones.isOnLeft(
+            x: Double(location.x),
+            width: Double(size.width),
+            centerWidth: doubleTapCenterWidth
+        )
         let seekInterval = TimeInterval(max(5, min(doubleTapSeekSeconds, 60)))
         let conventionalDelta: TimeInterval = tappedLeftSide ? -seekInterval : seekInterval
         let requestedDelta = reverseDoubleTapSeeking ? -conventionalDelta : conventionalDelta
@@ -783,7 +789,7 @@ struct KSPlayerView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, isFullscreen ? 64 : statusBarInset + 58)
+        .padding(.top, isFullscreen ? 48 : statusBarInset + 58)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: dragState)
@@ -823,7 +829,13 @@ struct KSPlayerView: View {
     }
 
     private func controlLayout(in viewport: KSPlayerControlViewport) -> KSPlayerControlLayout {
-        viewport.layout(component: storedControlScale, transport: storedTransportScale, showsSkipButtons: showsSkipButtons, lockPosition: lockPosition)
+        viewport.layout(
+            component: storedControlScale,
+            transport: storedTransportScale,
+            showsSkipButtons: showsSkipButtons,
+            lockPosition: lockPosition,
+            transportPosition: KSPlayerTransportPosition(rawValue: playerTransportPosition) ?? .center
+        )
     }
 
     private var controlsOverlay: some View {
@@ -847,6 +859,7 @@ struct KSPlayerView: View {
                 controlScale: CGFloat(layout.componentScale),
                 transportScale: CGFloat(layout.transportScale),
                 lockPosition: lockPosition,
+                transportPosition: KSPlayerTransportPosition(rawValue: playerTransportPosition) ?? .center,
                 showsSkipButtons: showsSkipButtons,
                 seekSeconds: max(5, min(doubleTapSeekSeconds, 60)),
                 speedText: currentSpeedText,

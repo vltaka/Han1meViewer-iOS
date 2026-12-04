@@ -26,6 +26,8 @@ struct Han1meViewerApp: App {
     @State private var homeTabPopSignal = UUID()
     @State private var homeTabIsReselection = false
     @State private var followingTabPopSignal = UUID()
+    @State private var favoritesTabPopSignal = UUID()
+    @State private var historyTabPopSignal = UUID()
     @State private var mineTabPopSignal = UUID()
     @State private var searchTabPopSignal = UUID()
 
@@ -50,6 +52,8 @@ struct Han1meViewerApp: App {
         switch tab {
         case .home:      homeTabPopSignal = UUID()
         case .following: followingTabPopSignal = UUID()
+        case .favorites: favoritesTabPopSignal = UUID()
+        case .history: historyTabPopSignal = UUID()
         case .mine:      mineTabPopSignal = UUID()
         case .search:    searchTabPopSignal = UUID()
         }
@@ -121,6 +125,27 @@ struct Han1meViewerApp: App {
                     .popsToRootWhen(signal: followingTabPopSignal)
             }
 
+            Tab("收藏", systemImage: "heart", value: MainTab.favorites) {
+                CompatibleNavigationStack {
+                    UserVideoListView(
+                        title: String(localized: "收藏影片"),
+                        emptyMessage: String(localized: "暂无收藏影片"),
+                        feature: sharedEnvironment.favoriteVideoFeature(),
+                        environment: sharedEnvironment,
+                        persistenceKey: "favorites",
+                        hideTabBarWhenShown: false
+                    )
+                }
+                .popsToRootWhen(signal: favoritesTabPopSignal)
+            }
+
+            Tab("历史", systemImage: "clock.arrow.circlepath", value: MainTab.history) {
+                CompatibleNavigationStack {
+                    OnlineWatchHistoryView(environment: sharedEnvironment, hideTabBarWhenShown: false)
+                }
+                .popsToRootWhen(signal: historyTabPopSignal)
+            }
+
             Tab("我的", systemImage: "person.crop.circle.fill", value: MainTab.mine) {
                 MineView(environment: sharedEnvironment)
                     .popsToRootWhen(signal: mineTabPopSignal)
@@ -160,6 +185,31 @@ struct Han1meViewerApp: App {
                 }
                 .tag(MainTab.following)
 
+            CompatibleNavigationStack {
+                UserVideoListView(
+                    title: String(localized: "收藏影片"),
+                    emptyMessage: String(localized: "暂无收藏影片"),
+                    feature: sharedEnvironment.favoriteVideoFeature(),
+                    environment: sharedEnvironment,
+                    persistenceKey: "favorites",
+                    hideTabBarWhenShown: false
+                )
+            }
+                .popsToRootWhen(signal: favoritesTabPopSignal)
+                .tabItem {
+                    Label("收藏", systemImage: "heart")
+                }
+                .tag(MainTab.favorites)
+
+            CompatibleNavigationStack {
+                OnlineWatchHistoryView(environment: sharedEnvironment, hideTabBarWhenShown: false)
+            }
+                .popsToRootWhen(signal: historyTabPopSignal)
+                .tabItem {
+                    Label("历史", systemImage: "clock.arrow.circlepath")
+                }
+                .tag(MainTab.history)
+
             MineView(environment: sharedEnvironment)
                 .popsToRootWhen(signal: mineTabPopSignal)
                 .tabItem {
@@ -197,6 +247,8 @@ struct Han1meViewerApp: App {
 private enum MainTab: Hashable {
     case home
     case following
+    case favorites
+    case history
     case mine
     case search
 }

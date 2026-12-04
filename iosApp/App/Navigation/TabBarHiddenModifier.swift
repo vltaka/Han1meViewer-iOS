@@ -56,8 +56,21 @@ extension View {
     /// unresponsive-page bug, so we fall back to the simpler destination
     /// `.toolbar(.hidden, for: .tabBar)` (no animation, but correct).
     @MainActor
-    func hidesTabBarOnAppear() -> some View {
-        modifier(HidesTabBarModifier())
+    func hidesTabBarOnAppear(_ isEnabled: Bool = true) -> some View {
+        modifier(ConditionalHidesTabBarModifier(isEnabled: isEnabled))
+    }
+}
+
+private struct ConditionalHidesTabBarModifier: ViewModifier {
+    let isEnabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.modifier(HidesTabBarModifier())
+        } else {
+            content
+        }
     }
 }
 

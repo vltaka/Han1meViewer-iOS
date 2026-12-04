@@ -19,6 +19,7 @@ struct KSPlayerControlsOverlay: View {
     let controlScale: CGFloat
     let transportScale: CGFloat
     let lockPosition: KSPlayerLockPosition
+    let transportPosition: KSPlayerTransportPosition
     let showsSkipButtons: Bool
     let seekSeconds: Int
     let speedText: String?
@@ -57,7 +58,7 @@ struct KSPlayerControlsOverlay: View {
                         topBar(compact: proxy.size.width - 2 * horizontalInset < 520, menuMaxHeight: displayMenuHeight)
                     }
                     .zIndex(activePopupMenu == "display-mode" ? 6 : 1)
-                    if activePopupMenu == nil {
+                    if activePopupMenu == nil && transportPosition == .center {
                         centerControls(scale: transportScale)
                             .padding(.horizontal, lockPosition == .bottomLeft ? 0 : max(44, 44 * controlScale) + 8)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -69,6 +70,11 @@ struct KSPlayerControlsOverlay: View {
                         availableWidth: proxy.size.width - 2 * horizontalInset,
                         availableHeight: proxy.size.height - bottomInset - topInset
                     ).zIndex(2)
+                    if activePopupMenu == nil && transportPosition == .bottom {
+                        centerControls(scale: transportScale)
+                            .padding(.horizontal, max(44, 44 * controlScale) + 8)
+                            .padding(.top, 6)
+                    }
                 }
                 .padding(.horizontal, horizontalInset)
                 .padding(.top, topInset)

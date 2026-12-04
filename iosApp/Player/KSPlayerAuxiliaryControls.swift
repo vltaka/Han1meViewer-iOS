@@ -67,8 +67,14 @@ struct KSPlayerFullscreenStatusBar: View {
                 HStack(spacing: 4 * scale) {
                     Text(batteryLevel >= 0 ? "\(Int((batteryLevel * 100).rounded()))%" : "—")
                     Image(systemName: batteryState == .charging ? "battery.100percent.bolt" : batterySymbol)
+                        .fixedSize()
                 }
                 .environment(\.layoutDirection, .leftToRight)
+                .font(.system(size: 12 * scale, weight: .medium, design: .monospaced))
+                .padding(.horizontal, 8 * scale)
+                .padding(.vertical, 4 * scale)
+                .background(.black.opacity(0.58), in: Capsule())
+                .layoutPriority(1)
                 .accessibilityLabel("电量 \(batteryLevel >= 0 ? String(Int((batteryLevel * 100).rounded())) + "%" : "未知")")
             }
             .font(.system(size: 12 * scale, weight: .medium, design: .monospaced))

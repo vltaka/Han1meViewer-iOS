@@ -41,10 +41,12 @@ struct SettingsView: View {
     @State private var autoLowerQuality: Bool
     @State private var tapProgressBarToSeek: Bool
     @AppStorage("player_lock_position") private var playerLockPosition = KSPlayerLockPosition.bottomLeft.rawValue
+    @AppStorage("player_transport_position") private var playerTransportPosition = KSPlayerTransportPosition.center.rawValue
     @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
     @AppStorage("player_control_scale") private var playerControlScale = 1.0
     @AppStorage("player_transport_control_scale") private var playerTransportControlScale = 1.0
     @AppStorage("player_control_viewport") private var storedControlViewport = ""
+    @AppStorage("player_double_tap_center_width") private var doubleTapCenterWidth = KSPlayerDoubleTapZones.defaultCenterWidth
     @State private var doubleTapSeeking: Bool
     @State private var doubleTapSeekSeconds: Int
     @State private var reverseDoubleTapSeeking: Bool
@@ -203,7 +205,8 @@ struct SettingsView: View {
             component: playerControlScale,
             transport: playerTransportControlScale,
             showsSkipButtons: showsSkipButtons,
-            lockPosition: KSPlayerLockPosition(rawValue: playerLockPosition) ?? .bottomLeft
+            lockPosition: KSPlayerLockPosition(rawValue: playerLockPosition) ?? .bottomLeft,
+            transportPosition: KSPlayerTransportPosition(rawValue: playerTransportPosition) ?? .center
         ).componentScaleRange
     }
 
@@ -305,6 +308,15 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            Picker("播放/快进快退键位置", selection: $playerTransportPosition) {
+                ForEach(KSPlayerTransportPosition.allCases) { position in
+                    Text(position.title).tag(position.rawValue)
+                }
+            }
+            Text("居中时可单独调整三个键的大小；放在画面内底部时，三个键随播放器组件大小一起调整。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             Toggle("显示中央快进快退按钮", isOn: $showsSkipButtons)
             Text("在播放键两侧显示，使用下方的快进快退秒数；暂停时跳转会保持暂停。")
                 .font(.caption)
@@ -312,14 +324,14 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("其他播放器组件大小")
+                    Text("播放器组件大小")
                     Spacer()
                     Text("\(Int((KSPlayerControlSizing.normalized(playerControlScale, range: componentScaleRange) * 100).rounded()))%")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
                 Slider(value: normalizedPlayerScale($playerControlScale, range: componentScaleRange), in: componentScaleRange, step: 0.05)
-                    .accessibilityLabel("其他播放器组件大小")
+                    .accessibilityLabel("播放器组件大小")
                 HStack {
                     Text("较小").font(.caption2).foregroundStyle(.secondary)
                     Spacer()
@@ -327,24 +339,26 @@ struct SettingsView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("中央播放/快进快退大小")
-                    Spacer()
-                    Text("\(Int((KSPlayerControlSizing.normalized(playerTransportControlScale, range: KSPlayerControlSizing.transportScaleRange) * 100).rounded()))%")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Slider(value: normalizedPlayerScale($playerTransportControlScale, range: KSPlayerControlSizing.transportScaleRange), in: KSPlayerControlSizing.transportScaleRange, step: 0.05)
-                    .accessibilityLabel("中央播放/快进快退大小")
-                HStack {
-                    Text("较小").font(.caption2).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("较大").font(.caption2).foregroundStyle(.secondary)
+            if playerTransportPosition == KSPlayerTransportPosition.center.rawValue {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("中央播放/快进快退大小")
+                        Spacer()
+                        Text("\(Int((KSPlayerControlSizing.normalized(playerTransportControlScale, range: KSPlayerControlSizing.transportScaleRange) * 100).rounded()))%")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: normalizedPlayerScale($playerTransportControlScale, range: KSPlayerControlSizing.transportScaleRange), in: KSPlayerControlSizing.transportScaleRange, step: 0.05)
+                        .accessibilityLabel("中央播放/快进快退大小")
+                    HStack {
+                        Text("较小").font(.caption2).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("较大").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             }
 
-            Text("常规组件上限按最近播放器的可用空间计算；中央播放／快进快退最高 300%，空间不足时自动适配，保留所选大小。")
+            Text("组件大小会按最近播放器的可用空间限制；居中模式的播放/快进/快退键可单独放大，空间不足时会自动适配。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -353,6 +367,27 @@ struct SettingsView: View {
                     environment.preferences().doubleTapSeeking.set(value: newValue)
                 }
             Text("打开后双击中间播放或暂停，两侧快进或快退；关闭后全屏双击播放或暂停。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("中间双击区域")
+                    Spacer()
+                    Text("\(Int((KSPlayerControlSizing.normalized(doubleTapCenterWidth, range: KSPlayerDoubleTapZones.centerWidthRange) * 100).rounded()))%")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: normalizedPlayerScale($doubleTapCenterWidth, range: KSPlayerDoubleTapZones.centerWidthRange), in: KSPlayerDoubleTapZones.centerWidthRange, step: 0.05)
+                    .accessibilityLabel("中间双击区域宽度")
+                HStack {
+                    Text("较窄").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("较宽").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!doubleTapSeeking)
+            Text("调整画面中央双击播放/暂停区域的宽度；左右快进/快退区域会自动等宽伸缩，彼此不会重叠。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

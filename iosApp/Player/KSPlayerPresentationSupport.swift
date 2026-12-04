@@ -16,6 +16,39 @@ enum KSPlayerLockPosition: String, CaseIterable, Identifiable {
     }
 }
 
+enum KSPlayerTransportPosition: String, CaseIterable, Identifiable {
+    case center
+    case bottom
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .center: return "居中"
+        case .bottom: return "画面内底部"
+        }
+    }
+}
+
+enum KSPlayerDoubleTapZones {
+    static let centerWidthRange: ClosedRange<Double> = 0.2...0.8
+    static let defaultCenterWidth = 1.0 / 3.0
+
+    static func isInCenter(x: Double, width: Double, centerWidth: Double) -> Bool {
+        guard x.isFinite, width.isFinite, width > 0 else { return false }
+        let ratio = min(max(centerWidth.isFinite ? centerWidth : defaultCenterWidth,
+                            centerWidthRange.lowerBound), centerWidthRange.upperBound)
+        let sideRatio = (1 - ratio) / 2
+        return x >= width * sideRatio && x < width * (1 - sideRatio)
+    }
+
+    static func isOnLeft(x: Double, width: Double, centerWidth: Double) -> Bool {
+        guard x.isFinite, width.isFinite, width > 0 else { return false }
+        let ratio = min(max(centerWidth.isFinite ? centerWidth : defaultCenterWidth,
+                            centerWidthRange.lowerBound), centerWidthRange.upperBound)
+        return x < width * ((1 - ratio) / 2)
+    }
+}
+
 enum KSPlayerDisplayMode: String, CaseIterable, Identifiable {
     case fit, fill, stretch
     case ratio16x9, ratio4x3, ratio18x9, ratio185x1, ratio235x1
@@ -104,7 +137,13 @@ struct KSPlayerControlViewport: Codable, Equatable {
         return viewport
     }
 
-    func layout(component: Double, transport: Double, showsSkipButtons: Bool, lockPosition: KSPlayerLockPosition) -> KSPlayerControlLayout {
+    func layout(
+        component: Double,
+        transport: Double,
+        showsSkipButtons: Bool,
+        lockPosition: KSPlayerLockPosition,
+        transportPosition: KSPlayerTransportPosition = .center
+    ) -> KSPlayerControlLayout {
         let compact = width < 520
         func chromeHeight(_ scale: Double) -> Double {
             let target = max(44, 44 * scale)
@@ -119,12 +158,20 @@ struct KSPlayerControlViewport: Codable, Equatable {
         func lockReserve(_ scale: Double) -> Double {
             lockPosition == .bottomLeft ? 0 : 2 * (max(44, 44 * scale) + 8)
         }
+        func transportRowWidth(_ scale: Double) -> Double {
+            showsSkipButtons
+                ? max(44, 56 * scale) + 2 * max(44, 44 * scale) + (isFullscreen ? 72 : 48) * scale
+                : max(44, 56 * scale)
+        }
         func transportFits(_ scale: Double) -> Bool {
-            return centerWidth(scale) + lockReserve(0.75) <= width
+            centerWidth(scale) + lockReserve(0.75) <= width
                 && chromeHeight(0.75) + max(44, 56 * scale) + 12 <= height
         }
         let transportLimit = KSPlayerControlSizing.maximumScale(upTo: 3, fits: transportFits)
-        let fittedTransport = min(KSPlayerControlSizing.normalized(transport, range: KSPlayerControlSizing.transportScaleRange), transportLimit)
+        let fittedTransport = min(
+            KSPlayerControlSizing.normalized(transport, range: KSPlayerControlSizing.transportScaleRange),
+            transportLimit
+        )
         func componentsFit(_ scale: Double) -> Bool {
             let target = max(44, 44 * scale)
             let lockWidth = lockPosition == .bottomLeft ? target : 0
@@ -133,16 +180,26 @@ struct KSPlayerControlViewport: Codable, Equatable {
             let gaps = (2 + (hasQuality ? 1.0 : 0) + (hasEpisodes ? 1.0 : 0)) * 10 * scale
             let rowWidth = lockWidth + menus + icons + gaps
             let headerWidth = max(4 * target + 32, compact ? 0 : (isFullscreen ? 480 : 388) * scale)
+            let needsBottomTransport = transportPosition == .bottom
+            let transportHorizontalReserve = needsBottomTransport ? 2 * (max(44, 44 * scale) + 8) : 0
+            let transportFitsWidth = !needsBottomTransport
+                || transportRowWidth(scale) + transportHorizontalReserve <= width
+            let centerFits = needsBottomTransport
+                || centerWidth(fittedTransport) + lockReserve(scale) <= width
+            let transportHeight = needsBottomTransport ? max(44, 56 * scale) + 8 * scale : 0
             return max(rowWidth, headerWidth) <= width
-                && centerWidth(fittedTransport) + lockReserve(scale) <= width
-                && chromeHeight(scale) + max(44, 56 * fittedTransport) + 12 <= height
+                && transportFitsWidth
+                && centerFits
+                && chromeHeight(scale) + transportHeight
+                    + (needsBottomTransport ? 0 : max(44, 56 * fittedTransport)) + 12 <= height
         }
         let maximum = KSPlayerControlSizing.maximumScale(upTo: max(0.75, width / 44), fits: componentsFit)
         let upperBound = max(0.75, floor((maximum + 0.00000001) * 20) / 20)
         let range = 0.75...upperBound
+        let componentScale = KSPlayerControlSizing.normalized(component, range: range)
         return KSPlayerControlLayout(
-            componentScale: KSPlayerControlSizing.normalized(component, range: range),
-            transportScale: fittedTransport,
+            componentScale: componentScale,
+            transportScale: transportPosition == .bottom ? componentScale : fittedTransport,
             componentScaleRange: range
         )
     }

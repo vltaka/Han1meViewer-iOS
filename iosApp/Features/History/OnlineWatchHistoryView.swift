@@ -5,6 +5,7 @@ struct OnlineWatchHistoryView: View {
     @StateObject private var viewModel: OnlineWatchHistoryViewModel
     private let videoFeature: VideoFeature
     private let commentFeature: CommentFeature
+    private let hideTabBarWhenShown: Bool
     @AppStorage("mine.online-history.layout") private var layout = "list"
     @AppStorage("mine.online-history.columns") private var storedGridColumns = 3
     @AppStorage("mine.online-history.list-cover-width") private var storedListCoverWidth = 96.0
@@ -12,7 +13,8 @@ struct OnlineWatchHistoryView: View {
     @ScaledMetric(relativeTo: .body) private var listMinimumTextWidth: CGFloat = VideoCoverSizing.listMinimumTextWidth
     @State private var showingDisplaySettings = false
 
-    init(environment: SharedAppEnvironment) {
+    init(environment: SharedAppEnvironment, hideTabBarWhenShown: Bool = true) {
+        self.hideTabBarWhenShown = hideTabBarWhenShown
         self.videoFeature = environment.videoFeature()
         self.commentFeature = environment.commentFeature()
         _viewModel = StateObject(
@@ -34,7 +36,7 @@ struct OnlineWatchHistoryView: View {
                 }
         }
         .navigationTitle("在线历史")
-        .hidesTabBarOnAppear()
+        .hidesTabBarOnAppear(hideTabBarWhenShown)
         .task {
             viewModel.loadIfNeeded()
         }
