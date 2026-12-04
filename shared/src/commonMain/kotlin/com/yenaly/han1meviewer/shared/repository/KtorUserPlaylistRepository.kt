@@ -10,6 +10,7 @@ import com.yenaly.han1meviewer.shared.session.KtorCookieBridge
 import com.yenaly.han1meviewer.shared.session.SessionStore
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.url
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -53,7 +54,6 @@ class KtorUserPlaylistRepository(
 
         suspend fun submit(csrf: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/createPlaylist",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("create-playlist-video-id", videoCode)
@@ -61,6 +61,7 @@ class KtorUserPlaylistRepository(
                     append("playlist-description", description)
                 },
             ) {
+                url("$baseUrl/createPlaylist")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)
@@ -96,7 +97,6 @@ class KtorUserPlaylistRepository(
 
         suspend fun submit(csrf: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/playlist/$listCode",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("_method", "PUT")
@@ -107,6 +107,7 @@ class KtorUserPlaylistRepository(
                     }
                 },
             ) {
+                url("$baseUrl/playlist/$listCode")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)

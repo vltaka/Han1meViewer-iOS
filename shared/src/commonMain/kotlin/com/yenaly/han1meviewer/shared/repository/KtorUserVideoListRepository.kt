@@ -10,6 +10,7 @@ import com.yenaly.han1meviewer.shared.session.SessionStore
 import kotlinx.serialization.json.Json
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.url
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -70,13 +71,13 @@ class KtorUserVideoListRepository(
 
         suspend fun submit(csrf: String): io.ktor.client.statement.HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/deletePlayitem",
                 formParameters = parameters {
                     append("playlist_id", type.path) // "likes" or "saves"
                     append("video_id", videoCode)
                     append("count", "1")
                 },
             ) {
+                url("$baseUrl/deletePlayitem")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)
@@ -114,7 +115,6 @@ class KtorUserVideoListRepository(
 
         suspend fun submit(csrf: String): io.ktor.client.statement.HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/save",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("input_id", listCode)
@@ -123,6 +123,7 @@ class KtorUserVideoListRepository(
                     append("user_id", "")
                 },
             ) {
+                url("$baseUrl/save")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)

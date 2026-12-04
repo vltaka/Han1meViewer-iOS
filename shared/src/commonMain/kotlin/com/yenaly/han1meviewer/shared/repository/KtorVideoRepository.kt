@@ -8,6 +8,7 @@ import com.yenaly.han1meviewer.shared.session.KtorCookieBridge
 import com.yenaly.han1meviewer.shared.session.SessionStore
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.url
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
@@ -51,7 +52,6 @@ class KtorVideoRepository(
 
         suspend fun submitFavorite(token: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/like",
                 formParameters = parameters {
                     append("like-foreign-id", videoCode)
                     append("like-status", if (isFavorite) "" else "1")
@@ -60,6 +60,7 @@ class KtorVideoRepository(
                     append("like-is-positive", "1")
                 },
             ) {
+                url("$baseUrl/like")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", token)
                 cookieBridge.applyStoredCookies(this)
@@ -85,7 +86,6 @@ class KtorVideoRepository(
 
         suspend fun submitListItem(token: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/save",
                 formParameters = parameters {
                     append("_token", token)
                     append("input_id", listCode)
@@ -94,6 +94,7 @@ class KtorVideoRepository(
                     append("user_id", "")
                 },
             ) {
+                url("$baseUrl/save")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", token)
                 cookieBridge.applyStoredCookies(this)
@@ -119,7 +120,6 @@ class KtorVideoRepository(
 
         suspend fun submitSubscription(token: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/subscribe",
                 formParameters = parameters {
                     append("_token", token)
                     append("subscribe-user-id", userId)
@@ -127,6 +127,7 @@ class KtorVideoRepository(
                     append("subscribe-status", if (isSubscribed) "" else "1")
                 },
             ) {
+                url("$baseUrl/subscribe")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", token)
                 cookieBridge.applyStoredCookies(this)

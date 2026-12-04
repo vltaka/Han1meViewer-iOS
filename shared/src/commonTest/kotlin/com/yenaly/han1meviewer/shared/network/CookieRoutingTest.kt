@@ -14,6 +14,9 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.parseQueryString
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -106,6 +109,13 @@ class CookieRoutingTest {
         var sentCookie: String? = null
         val client = HttpClient(MockEngine { request ->
             assertEquals("/proxy/like", request.url.encodedPath)
+            assertEquals(HttpMethod.Post, request.method)
+            val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            assertEquals("123", form["like-foreign-id"])
+            assertEquals("42", form["like-user-id"])
+            assertEquals("token", form["_token"])
+            assertEquals("1", form["like-status"])
+            assertEquals("token", request.headers["X-CSRF-TOKEN"])
             sentCookie = request.headers[HttpHeaders.Cookie]
             respond("ok", HttpStatusCode.OK)
         })

@@ -13,6 +13,7 @@ import com.yenaly.han1meviewer.shared.session.KtorCookieBridge
 import com.yenaly.han1meviewer.shared.session.SessionStore
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.url
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -73,7 +74,6 @@ class KtorCommentRepository(
 
         suspend fun submit(csrf: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/createComment",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("comment-user-id", currentUserId)
@@ -84,6 +84,7 @@ class KtorCommentRepository(
                     append("comment-is-political", "0")
                 },
             ) {
+                url("$baseUrl/createComment")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)
@@ -108,13 +109,13 @@ class KtorCommentRepository(
 
         suspend fun submit(csrf: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/replyComment",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("reply-comment-id", replyCommentId)
                     append("reply-comment-text", text)
                 },
             ) {
+                url("$baseUrl/replyComment")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)
@@ -140,7 +141,6 @@ class KtorCommentRepository(
 
         suspend fun submit(csrf: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/commentLike",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("foreign_type", place.value)
@@ -153,6 +153,7 @@ class KtorCommentRepository(
                     append("unlike-comment-status", if (comment.post.unlikeCommentStatus) "1" else "0")
                 },
             ) {
+                url("$baseUrl/commentLike")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)
@@ -182,7 +183,6 @@ class KtorCommentRepository(
 
         suspend fun submit(csrf: String): HttpResponse {
             return client.submitForm(
-                url = "$baseUrl/user/$currentUserId/report",
                 formParameters = parameters {
                     append("_token", csrf)
                     append("redirect-url", redirectUrl)
@@ -191,6 +191,7 @@ class KtorCommentRepository(
                     append("reason", reason)
                 },
             ) {
+                url("$baseUrl/user/$currentUserId/report")
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
                 cookieBridge.applyStoredCookies(this)

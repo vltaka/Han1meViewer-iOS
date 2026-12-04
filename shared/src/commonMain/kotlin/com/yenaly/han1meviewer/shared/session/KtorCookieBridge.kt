@@ -6,6 +6,7 @@ import com.yenaly.han1meviewer.shared.network.SessionBoundHost
 import com.yenaly.han1meviewer.shared.network.setCookieHeaders
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.request
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 
