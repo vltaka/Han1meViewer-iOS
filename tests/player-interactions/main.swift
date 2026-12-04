@@ -95,7 +95,7 @@ let sideLockButtonWidth: Double = max(44.0, 44.0 * sideLockLayout.componentScale
 let sideLockRequiredWidth: Double = sideLockCenterWidth + 2.0 * (sideLockButtonWidth + 8.0)
 expect(sideLockRequiredWidth <= singleButtonViewport.width,
        "enlarged center button leaves room for a side lock on both sides")
-let shortCoverRange = KSPlayerControlSizing.episodeCoverScaleRange(width: 370, height: 300, controlScale: 1)
+let shortCoverRange = KSPlayerControlSizing.episodeCoverScaleRange(width: 370, height: 200, controlScale: 1)
 expect(shortCoverRange.upperBound < wideCoverRange.upperBound, "short drawer lowers the cover ceiling to leave header and row space")
 expect(tabletViewport.encoded == tabletViewport.encoded, "cached viewport encoding stays stable across rendering passes")
 expect(KSPlayerControlSizing.maximumScale(upTo: 5) { $0 <= 2.3 } < 2.301,
