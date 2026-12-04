@@ -228,7 +228,7 @@ class PlayerInteractionContracts(unittest.TestCase):
         ):
             with self.subTest(feedback=text):
                 self.assertIn(text, layer)
-        self.assertIn(".padding(.top, isFullscreen ? 64 : statusBarInset + 58)", layer)
+        self.assertIn(".padding(.top, isFullscreen ? 48 : statusBarInset + 58)", layer)
 
     def test_pinch_does_not_leave_tap_suppression_stuck(self):
         gesture = source("iosApp/Player/KSPlayerGestureModifier.swift")
