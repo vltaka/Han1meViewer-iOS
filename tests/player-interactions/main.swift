@@ -90,7 +90,10 @@ let singleButtonViewport = KSPlayerControlViewport(width: 300, height: 500, isFu
 let singleButtonLayout = singleButtonViewport.layout(component: 1, transport: 3, showsSkipButtons: false, lockPosition: .bottomLeft)
 expect(singleButtonLayout.transportScale == 3, "hiding skip buttons frees enough width for a 300% central button")
 let sideLockLayout = singleButtonViewport.layout(component: 20, transport: 3, showsSkipButtons: false, lockPosition: .centerLeft)
-expect(56 * sideLockLayout.transportScale + 2 * (max(44, 44 * sideLockLayout.componentScale) + 8) <= 300,
+let sideLockCenterWidth: Double = 56.0 * sideLockLayout.transportScale
+let sideLockButtonWidth: Double = max(44.0, 44.0 * sideLockLayout.componentScale)
+let sideLockRequiredWidth: Double = sideLockCenterWidth + 2.0 * (sideLockButtonWidth + 8.0)
+expect(sideLockRequiredWidth <= singleButtonViewport.width,
        "enlarged center button leaves room for a side lock on both sides")
 let shortCoverRange = KSPlayerControlSizing.episodeCoverScaleRange(width: 370, height: 300, controlScale: 1)
 expect(shortCoverRange.upperBound < wideCoverRange.upperBound, "short drawer lowers the cover ceiling to leave header and row space")
