@@ -25,7 +25,7 @@ class KtorVideoRepository(
     private val videoLanguageProvider: () -> String = { "zht" },
 ) : VideoRepository {
     private val cookieBridge = KtorCookieBridge(sessionStore, baseUrl, videoLanguageProvider)
-    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin)
+    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin, applyCookies = cookieBridge::applyStoredCookies)
 
     override suspend fun getVideo(videoCode: String): HanimeVideo {
         val response = client.get("$baseUrl/watch?v=$videoCode") {
@@ -50,7 +50,6 @@ class KtorVideoRepository(
         val currentUserId = requireMutationUserId(userId)
 
         suspend fun submitFavorite(token: String): HttpResponse {
-            val cookieHeader = cookieBridge.storedCookieHeader()
             return client.submitForm(
                 url = "$baseUrl/like",
                 formParameters = parameters {
@@ -63,7 +62,7 @@ class KtorVideoRepository(
             ) {
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", token)
-                cookieHeader?.let { header(HttpHeaders.Cookie, it) }
+                cookieBridge.applyStoredCookies(this)
             }
         }
 
@@ -85,7 +84,6 @@ class KtorVideoRepository(
         val initialToken = requireMutationCsrfToken(csrfToken)
 
         suspend fun submitListItem(token: String): HttpResponse {
-            val cookieHeader = cookieBridge.storedCookieHeader()
             return client.submitForm(
                 url = "$baseUrl/save",
                 formParameters = parameters {
@@ -98,7 +96,7 @@ class KtorVideoRepository(
             ) {
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", token)
-                cookieHeader?.let { header(HttpHeaders.Cookie, it) }
+                cookieBridge.applyStoredCookies(this)
             }
         }
 
@@ -120,7 +118,6 @@ class KtorVideoRepository(
         val initialToken = requireMutationCsrfToken(csrfToken)
 
         suspend fun submitSubscription(token: String): HttpResponse {
-            val cookieHeader = cookieBridge.storedCookieHeader()
             return client.submitForm(
                 url = "$baseUrl/subscribe",
                 formParameters = parameters {
@@ -132,7 +129,7 @@ class KtorVideoRepository(
             ) {
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", token)
-                cookieHeader?.let { header(HttpHeaders.Cookie, it) }
+                cookieBridge.applyStoredCookies(this)
             }
         }
 

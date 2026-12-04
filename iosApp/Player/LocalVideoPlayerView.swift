@@ -13,6 +13,7 @@ struct LocalVideoPlayerView: View {
     let fileURL: URL
 
     @State private var isFullscreen = false
+    @State private var ownsFullscreenOrientation = false
     @State private var videoNaturalSize: CGSize?
     /// Mirrors the streaming detail page's preference so portrait videos
     /// can stay portrait in fullscreen.
@@ -51,7 +52,13 @@ struct LocalVideoPlayerView: View {
                 )
             },
             onBack: { dismiss() },
-            onNaturalSize: { size in videoNaturalSize = size }
+            onNaturalSize: { size in
+                videoNaturalSize = size
+                if isFullscreen {
+                    AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
+                    ownsFullscreenOrientation = true
+                }
+            }
         )
         .background(Color.black.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
@@ -59,20 +66,24 @@ struct LocalVideoPlayerView: View {
         .hidesTabBarOnAppear()
         .logScreen("LocalPlayer v=\(videoCode)")
         .statusBarHidden(isFullscreen)
-        .ignoresSafeArea(edges: isFullscreen ? .all : [])
         .playerStatusBarAppearance(isFullscreen: isFullscreen)
         .onDisappear {
-            if isFullscreen {
+            if ownsFullscreenOrientation {
                 AppOrientationController.shared.unlockAfterFullscreen()
+                ownsFullscreenOrientation = false
             }
         }
-        .onValueChange(of: isFullscreen) { newValue in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
-                if newValue {
-                    AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
-                } else {
-                    AppOrientationController.shared.unlockAfterFullscreen()
-                }
+        .task(id: isFullscreen) {
+            let newValue = isFullscreen
+            // Cancel the delayed rotation when the user toggles again or leaves.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, isFullscreen == newValue else { return }
+            if newValue {
+                AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
+                ownsFullscreenOrientation = true
+            } else if ownsFullscreenOrientation {
+                AppOrientationController.shared.unlockAfterFullscreen()
+                ownsFullscreenOrientation = false
             }
         }
     }

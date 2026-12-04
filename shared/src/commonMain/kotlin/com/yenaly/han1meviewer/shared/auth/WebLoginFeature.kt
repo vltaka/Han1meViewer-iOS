@@ -92,12 +92,15 @@ class WebLoginFeature(
             snapshot
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            if (error.shouldClearSession()) {
-                clearSession()
+            if (!error.shouldClearSession()) {
+                // A failed check does not prove the saved login has expired.
+                // Let callers retain cached account data and present verification.
+                throw error
             }
+            clearSession()
             AuthSnapshot(
                 isLoggedIn = false,
-                message = error.message ?: "Login session could not be verified",
+                message = error.message ?: "Login session expired",
                 username = null,
             )
         }

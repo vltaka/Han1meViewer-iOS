@@ -58,7 +58,8 @@ class SharedAppEnvironment(
     private val sharedCookieBridge = KtorCookieBridge(sessionStore, baseUrl, videoLanguageProvider)
     private val httpClient = createHan1meHttpClient(
         saveCookies = sharedCookieBridge::saveResponseCookies,
-        isAlreadyLogin = { sessionStore.loadCookies().hasConfirmedLogin(siteDomain) }
+        isAlreadyLogin = { sessionStore.loadCookies().hasConfirmedLogin(siteDomain) },
+        applyCookies = sharedCookieBridge::applyStoredCookies,
     )
     private val homeRepository = KtorHomeRepository(sessionStore, baseUrl = homeUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
     private val followingRepository = KtorFollowingRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)

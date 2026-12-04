@@ -25,7 +25,7 @@ class KtorSearchRepository(
     private val videoLanguageProvider: () -> String = { "zht" },
 ) : SearchRepository {
     private val cookieBridge = KtorCookieBridge(sessionStore, baseUrl, videoLanguageProvider)
-    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin)
+    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin, applyCookies = cookieBridge::applyStoredCookies)
 
     override suspend fun search(params: SearchParams, page: Int): PageResult<HanimeInfo> {
         val response = client.get("$baseUrl/search") {

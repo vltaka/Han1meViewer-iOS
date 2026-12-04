@@ -78,7 +78,7 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn(".frame(maxWidth: .infinity, alignment: .center)", info_row)
         self.assertNotIn(".frame(width: sideReserve", info_row)
         for content in (controls, source("iosApp/Player/KSPlayerView.swift")):
-            self.assertIn("let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4", content)
+            self.assertIn("let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : max(4, statusBarInset + 4)", content)
         status = auxiliary[auxiliary.index("struct KSPlayerFullscreenStatusBar:"):auxiliary.index("struct KSPlayerEpisodesDrawer:")]
         self.assertLess(status.index("Text(context.date"), status.index('Label(speedText'))
         self.assertLess(status.index('Label(speedText'), status.index('Image(systemName: batteryState'))
@@ -103,13 +103,20 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertNotIn("UIApplication.shared", appearance)
         self.assertNotIn("window?.overrideUserInterfaceStyle", appearance)
 
-    def test_inline_status_background_keeps_safe_area_and_fullscreen_status_hidden(self):
+    def test_inline_page_extends_under_status_bar_without_a_separate_background(self):
         appearance = source("iosApp/Core/System/PlayerStatusBarAppearance.swift")
-        self.assertIn("if !isFullscreen, proxy.safeAreaInsets.top > 0", appearance)
-        self.assertIn("LinearGradient(", appearance)
-        self.assertIn(".frame(height: proxy.safeAreaInsets.top)", appearance)
-        self.assertIn(".offset(y: -proxy.safeAreaInsets.top)", appearance)
-        self.assertIn(".allowsHitTesting(false)", appearance)
+        self.assertIn("GeometryReader { safeArea in", appearance)
+        self.assertIn(r".environment(\.playerStatusBarInset, isFullscreen ? 0 : safeArea.safeAreaInsets.top)", appearance)
+        self.assertIn(".ignoresSafeArea(.container, edges: isFullscreen ? .all : .top)", appearance)
+        self.assertNotIn("LinearGradient(", appearance)
+        self.assertNotIn(".overlay", appearance)
+        sidebar = source("iosApp/Features/VideoDetail/RelatedVideoComponents.swift")
+        sidebar = sidebar[sidebar.index("struct TabletRelatedSidebar:"):sidebar.index("struct TabletRelatedVideoRow:")]
+        self.assertIn(r"@Environment(\.playerStatusBarInset)", sidebar)
+        self.assertIn(".padding(.top, statusBarInset)", sidebar)
+        # Read the injected inset in a descendant, not in the modifier's owner.
+        detail = source("iosApp/Features/VideoDetail/VideoDetailView.swift")
+        self.assertNotIn(r"@Environment(\.playerStatusBarInset)", detail)
         for path, state in (
             ("iosApp/Features/VideoDetail/VideoDetailView.swift", "isPlayerFullscreen"),
             ("iosApp/Player/LocalVideoPlayerView.swift", "isFullscreen"),
@@ -118,6 +125,26 @@ class PlayerInteractionContracts(unittest.TestCase):
                 page = source(path)
                 self.assertIn(f".playerStatusBarAppearance(isFullscreen: {state})", page)
                 self.assertIn(f".statusBarHidden({state})", page)
+
+    def test_fullscreen_rotation_is_cancelled_and_released_on_exit(self):
+        for path, state in (
+            ("iosApp/Features/VideoDetail/VideoDetailView.swift", "isPlayerFullscreen"),
+            ("iosApp/Player/LocalVideoPlayerView.swift", "isFullscreen"),
+        ):
+            with self.subTest(path=path):
+                page = source(path)
+                self.assertIn(f".task(id: {state})", page)
+                self.assertIn(f"guard !Task.isCancelled, {state} == newValue", page)
+                self.assertNotIn("DispatchQueue.main.asyncAfter", page)
+                cleanup = page[page.index(".onDisappear {"):page.index(".onDisappear {") + 550]
+                self.assertIn("if ownsFullscreenOrientation", cleanup)
+                self.assertIn("unlockAfterFullscreen()", cleanup)
+
+    def test_failed_image_request_triggers_retry_after_placeholder_was_mounted(self):
+        image = source("iosApp/Core/UI/CachedRemoteImage.swift")
+        self.assertIn(".task(id: state.error != nil)", image)
+        self.assertIn("guard !Task.isCancelled", image)
+        self.assertIn("retryAttempt < Self.retryDelays.count", image)
 
     def test_old_source_progress_and_finish_callbacks_are_ignored(self):
         view = source("iosApp/Player/KSPlayerView.swift")
@@ -191,7 +218,7 @@ class PlayerInteractionContracts(unittest.TestCase):
         ):
             with self.subTest(feedback=text):
                 self.assertIn(text, layer)
-        self.assertIn(".padding(.top, isFullscreen ? 64 : 58)", layer)
+        self.assertIn(".padding(.top, isFullscreen ? 64 : statusBarInset + 58)", layer)
 
     def test_pinch_does_not_leave_tap_suppression_stuck(self):
         gesture = source("iosApp/Player/KSPlayerGestureModifier.swift")

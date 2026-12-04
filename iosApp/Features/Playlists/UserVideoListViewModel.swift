@@ -44,7 +44,13 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
                 try await withThrowingTaskGroup(of: Void.self) { group in
                     for videoCode in videoCodes {
                         group.addTask {
-                            _ = try await removeVideo(videoCode)
+                            let result = try await removeVideo(videoCode)
+                            if result.authRequired {
+                                throw NSError(
+                                    domain: "UserVideoListMutation", code: 401,
+                                    userInfo: [NSLocalizedDescriptionKey: String(localized: "user_list.auth.required")]
+                                )
+                            }
                         }
                     }
                     try await group.waitForAll()
@@ -65,13 +71,13 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
                 setFailed(String(localized: "user_list.auth.required"))
                 return
             }
-            let screenSnapshot = UserVideoListScreenSnapshot(snapshot, appendingTo: existingSnapshot)
+            let screenSnapshot = UserVideoListScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
             applyLoadResult(screenSnapshot)
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled, generation == currentGeneration else { return }
-            applyLoadError(error, appendingTo: existingSnapshot)
+            applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
         }
     }
 }

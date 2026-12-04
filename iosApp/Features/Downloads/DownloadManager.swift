@@ -23,6 +23,9 @@ final class DownloadManager: NSObject, ObservableObject {
 
     /// videoCode|quality -> in-flight task.
     private var activeTasks: [String: URLSessionDownloadTask] = [:]
+    private var requestTokens: [String: UUID] = [:]
+    private var pendingPauseTokens: [String: UUID] = [:]
+    private var urlRefreshTasks: [String: Task<Void, Never>] = [:]
 
     /// videoCode|quality -> number of CDN-link-expiry refetch attempts so
     /// far. Capped at `maxRefetchAttempts` to avoid an infinite
@@ -84,16 +87,22 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func enqueue(videoCode: String, quality: String, title: String, coverUrl: String?, remoteUrl: String) {
         guard let store else { return }
-        let localPath = DownloadFileStore.videoURL(videoCode: videoCode, quality: quality).path
+        let localURL = DownloadFileStore.videoURL(videoCode: videoCode, quality: quality)
         // Already present? Re-queue it (e.g. retry a failed one).
         let existing = store.find(videoCode: videoCode, quality: quality)
+        let key = "\(videoCode)|\(quality)"
+        guard activeTasks[key] == nil else { return }
+        if existing?.state == Int32(DownloadState.finished.rawValue),
+           FileManager.default.fileExists(atPath: localURL.path) { return }
+        urlRefreshTasks.removeValue(forKey: key)?.cancel()
+        requestTokens[key] = UUID()
         let item = DownloadItem(
             videoCode: videoCode,
             quality: quality,
             title: title,
             coverUrl: coverUrl,
             remoteUrl: remoteUrl,
-            localPath: localPath,
+            localPath: localURL.lastPathComponent,
             totalBytes: existing?.totalBytes ?? 0,
             downloadedBytes: 0,
             state: Int32(DownloadState.queued.rawValue),
@@ -118,29 +127,53 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func pause(_ item: DownloadUIItem) {
-        guard let task = activeTasks[item.id] else {
+        guard let current = store?.find(videoCode: item.videoCode, quality: item.quality),
+              current.state != Int32(DownloadState.finished.rawValue) else { return }
+        if pendingPauseTokens[item.id] != nil {
             setState(item, .paused)
             return
         }
-        task.cancel(byProducingResumeData: { [weak self] data in
-            guard let self else { return }
-            if let data {
-                DownloadFileStore.saveResumeData(data, videoCode: item.videoCode, quality: item.quality)
-            }
-            Task { @MainActor in
-                self.activeTasks[item.id] = nil
-                self.setState(item, .paused)
-                self.startNextIfPossible()
+        let token = UUID()
+        requestTokens[item.id] = token
+        urlRefreshTasks.removeValue(forKey: item.id)?.cancel()
+        let task = activeTasks.removeValue(forKey: item.id)
+        setState(item, .paused)
+        if task != nil { pendingPauseTokens[item.id] = token }
+        task?.cancel(byProducingResumeData: { [weak self] data in
+            Task { @MainActor [weak self] in
+                guard let self, self.pendingPauseTokens[item.id] == token else { return }
+                self.pendingPauseTokens[item.id] = nil
+                defer { self.startNextIfPossible() }
+                guard self.requestTokens[item.id] == token,
+                      let current = self.store?.find(videoCode: item.videoCode, quality: item.quality),
+                      [DownloadState.paused, .queued].contains(where: { Int32($0.rawValue) == current.state }) else { return }
+                if let data {
+                    DownloadFileStore.saveResumeData(data, videoCode: item.videoCode, quality: item.quality)
+                }
             }
         })
+        startNextIfPossible()
     }
 
     func resume(_ item: DownloadUIItem) {
+        guard activeTasks[item.id] == nil,
+              let current = store?.find(videoCode: item.videoCode, quality: item.quality),
+              current.state != Int32(DownloadState.finished.rawValue) else { return }
+        if pendingPauseTokens[item.id] != nil {
+            // The cancellation callback will persist the checkpoint before scheduling.
+            setState(item, .queued)
+            return
+        }
+        urlRefreshTasks.removeValue(forKey: item.id)?.cancel()
+        requestTokens[item.id] = UUID()
         setState(item, .queued)
         startNextIfPossible()
     }
 
     func delete(_ item: DownloadUIItem) {
+        requestTokens[item.id] = nil
+        pendingPauseTokens[item.id] = nil
+        urlRefreshTasks.removeValue(forKey: item.id)?.cancel()
         if let task = activeTasks[item.id] {
             task.cancel()
             activeTasks[item.id] = nil
@@ -161,7 +194,7 @@ final class DownloadManager: NSObject, ObservableObject {
             // Pick the oldest queued row that isn't already active.
             guard let next = DownloadScheduler.nextQueuedItem(
                 from: store.all(),
-                excluding: Set(activeTasks.keys)
+                excluding: Set(activeTasks.keys).union(pendingPauseTokens.keys)
             ) else { return }
             start(next)
         }
@@ -183,6 +216,8 @@ final class DownloadManager: NSObject, ObservableObject {
             task = session.downloadTask(with: request)
         }
         task.taskDescription = key
+        urlRefreshTasks[key] = nil
+        requestTokens[key] = UUID()
         activeTasks[key] = task
         store?.updateState(videoCode: item.videoCode, quality: item.quality, state: Int32(DownloadState.downloading.rawValue))
         reloadItems()
@@ -191,13 +226,20 @@ final class DownloadManager: NSObject, ObservableObject {
 
     /// Rebind any tasks already created by this foreground session instance.
     private func reattachRunningTasks() {
+        let tokensAtRequest = requestTokens
         session.getAllTasks { [weak self] tasks in
             Task { @MainActor in
                 guard let self else { return }
                 for case let dl as URLSessionDownloadTask in tasks {
-                    if let key = dl.taskDescription {
-                        self.activeTasks[key] = dl
-                    }
+                    guard let key = dl.taskDescription,
+                          self.activeTasks[key] == nil,
+                          self.requestTokens[key] == tokensAtRequest[key],
+                          dl.state == .running else { continue }
+                    let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+                    guard parts.count == 2,
+                          self.store?.find(videoCode: parts[0], quality: parts[1])?.state == Int32(DownloadState.downloading.rawValue) else { continue }
+                    self.requestTokens[key] = UUID()
+                    self.activeTasks[key] = dl
                 }
             }
         }
@@ -242,29 +284,37 @@ final class DownloadManager: NSObject, ObservableObject {
     /// download fails (e.g. the cached URL's token expired during a long
     /// pause).
     private func refetchAndRequeue(_ key: String) {
-        guard let store else { return }
+        guard let store, let token = requestTokens[key] else { return }
         let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
         let (videoCode, quality) = (parts[0], parts[1])
-        Task {
+        urlRefreshTasks[key] = Task {
+            defer {
+                if requestTokens[key] == token { urlRefreshTasks[key] = nil }
+            }
             do {
-                guard let freshURL = try await urlRefresher.freshURL(
-                    videoCode: videoCode,
-                    quality: quality
-                ) else {
+                let freshURL = try await urlRefresher.freshURL(videoCode: videoCode, quality: quality)
+                guard !Task.isCancelled, requestTokens[key] == token,
+                      store.find(videoCode: videoCode, quality: quality)?.state == Int32(DownloadState.downloading.rawValue) else { return }
+                guard let freshURL else {
                     store.updateState(videoCode: videoCode, quality: quality, state: Int32(DownloadState.failed.rawValue))
                     reloadItems()
                     return
                 }
+                // An expired resume request still embeds the old signed URL.
+                _ = DownloadFileStore.consumeResumeData(videoCode: videoCode, quality: quality)
                 store.updateRemoteUrl(videoCode: videoCode, quality: quality, remoteUrl: freshURL)
                 store.updateState(videoCode: videoCode, quality: quality, state: Int32(DownloadState.queued.rawValue))
                 reloadItems()
                 startNextIfPossible()
             } catch {
+                guard !Task.isCancelled, requestTokens[key] == token else { return }
                 store.updateState(videoCode: videoCode, quality: quality, state: Int32(DownloadState.failed.rawValue))
                 reloadItems()
             }
         }
+        // Resolving a URL must not hold up unrelated queued downloads.
+        startNextIfPossible()
     }
 
     // MARK: - Store sync
@@ -297,7 +347,8 @@ final class DownloadManager: NSObject, ObservableObject {
 
 extension DownloadManager {
     /// Progress tick. MainActor-only; touches the store + published list.
-    func handleProgress(key: String, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+    func handleProgress(key: String, taskIdentifier: Int, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard activeTasks[key]?.taskIdentifier == taskIdentifier else { return }
         let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
         store?.updateProgress(
@@ -311,11 +362,22 @@ extension DownloadManager {
     }
 
     /// Task completion. MainActor-only.
-    func handleCompletion(key: String, httpStatus: Int?, error: NSError?) {
+    func handleCompletion(key: String, taskIdentifier: Int, httpStatus: Int?, error: NSError?, stagedFile: URL?) {
+        guard activeTasks[key]?.taskIdentifier == taskIdentifier else { return }
         let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return }
         activeTasks[key] = nil
-        if let error {
+        var completionError = error
+        if completionError == nil {
+            do {
+                guard let stagedFile else { throw URLError(.cannotCreateFile) }
+                let destination = DownloadFileStore.videoURL(videoCode: parts[0], quality: parts[1])
+                try DownloadFileStore.commitDownload(from: stagedFile, to: destination)
+            } catch {
+                completionError = error as NSError
+            }
+        }
+        if let error = completionError {
             // Explicit user-cancel produced resume data → already paused;
             // don't overwrite that state.
             if error.code == NSURLErrorCancelled {

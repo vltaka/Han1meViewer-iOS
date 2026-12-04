@@ -101,6 +101,7 @@ struct KSPlayerFullscreenStatusBar: View {
 }
 
 struct KSPlayerEpisodesDrawer: View {
+    @Environment(\.playerStatusBarInset) private var statusBarInset
     let title: String
     let videos: [VideoRelatedRow]
     let currentVideoCode: String
@@ -135,8 +136,9 @@ struct KSPlayerEpisodesDrawer: View {
         GeometryReader { proxy in
             let drawerWidth = min(370, proxy.size.width * 0.82)
             let controlScale = min(self.controlScale, max(0.75, (drawerWidth - 24) / 180))
+            let topInset = max(proxy.safeAreaInsets.top, statusBarInset)
             let coverHeight = proxy.size.height - proxy.safeAreaInsets.bottom
-                - max(0, proxy.safeAreaInsets.top - 12 * controlScale)
+                - max(0, topInset - 12 * controlScale)
             let coverRange = KSPlayerControlSizing.episodeCoverScaleRange(
                 width: Double(drawerWidth), height: Double(coverHeight), controlScale: Double(controlScale)
             )
@@ -181,7 +183,7 @@ struct KSPlayerEpisodesDrawer: View {
                         KSPlayerIconButton(systemImage: "xmark", label: "关闭选集", scale: controlScale, action: onDismiss)
                     }
                     .padding(.horizontal, 14 * controlScale)
-                    .padding(.top, max(proxy.safeAreaInsets.top, 12 * controlScale))
+                    .padding(.top, max(topInset, 12 * controlScale))
                     Divider().overlay(.white.opacity(0.25))
                     ScrollViewReader { scroll in
                         ScrollView {

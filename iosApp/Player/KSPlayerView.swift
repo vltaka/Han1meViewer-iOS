@@ -126,6 +126,7 @@ struct KSPlayerView: View {
     @State private var volumeStepNormalizer = KSPlayerVolumeStepNormalizer()
     @State private var isVolumeNormalizationActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playerStatusBarInset) private var statusBarInset
     @State private var physicalVolumeHUDActive = false
     @State private var physicalVolumeHUDHideTask: Task<Void, Never>?
 
@@ -782,7 +783,7 @@ struct KSPlayerView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, isFullscreen ? 64 : 58)
+        .padding(.top, isFullscreen ? 64 : statusBarInset + 58)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: dragState)
@@ -810,7 +811,7 @@ struct KSPlayerView: View {
 
     private func playerControlViewport(in proxy: GeometryProxy) -> KSPlayerControlViewport {
         let horizontalInset: CGFloat = isFullscreen ? max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) : 16
-        let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4
+        let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : max(4, statusBarInset + 4)
         let bottomInset = max(14, proxy.safeAreaInsets.bottom)
         return KSPlayerControlViewport(
             width: Double(max(1, proxy.size.width - 2 * horizontalInset)),

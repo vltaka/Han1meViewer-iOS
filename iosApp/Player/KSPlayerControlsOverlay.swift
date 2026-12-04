@@ -34,12 +34,13 @@ struct KSPlayerControlsOverlay: View {
     let onCancelAutoHide: () -> Void
     let onScheduleAutoHide: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playerStatusBarInset) private var statusBarInset
     @Binding var activePopupMenu: String?
 
     var body: some View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = isFullscreen ? max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) : 16
-            let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4
+            let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : max(4, statusBarInset + 4)
             let bottomInset = max(14, proxy.safeAreaInsets.bottom)
             let displayMenuHeight = max(44, proxy.size.height - topInset - (isFullscreen ? 20 * controlScale + 2 : 0) - max(44, 44 * controlScale) - 8)
             ZStack {

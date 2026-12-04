@@ -65,7 +65,10 @@ class HomeSectionFilterStructureTests(unittest.TestCase):
         self.assertIn('requestedPage: page', self.model)
         self.assertIn('let page = requestedPage ?? existingSnapshot?.page ?? 1', self.pagination)
         self.assertIn('let generation = requestGeneration\n            Task', self.pagination)
-        self.assertIn('if resolved, generation == requestGeneration, !Task.isCancelled', self.pagination)
+        self.assertIn('guard generation == requestGeneration, !Task.isCancelled else { return }', self.pagination)
+        self.assertIn('if resolved {', self.pagination)
+        self.assertIn('generation: generation, error: error)', self.pagination)
+        self.assertIn('applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)', self.pagination)
 
     def test_refresh_failure_restores_visible_pagination(self):
         self.assertIn('currentPage = existingSnapshot.page', self.pagination)

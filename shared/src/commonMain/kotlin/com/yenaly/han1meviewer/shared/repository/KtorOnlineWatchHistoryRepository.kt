@@ -32,7 +32,7 @@ class KtorOnlineWatchHistoryRepository(
     private val videoLanguageProvider: () -> String = { "zht" },
 ) : OnlineWatchHistoryRepository {
     private val cookieBridge = KtorCookieBridge(sessionStore, baseUrl, videoLanguageProvider)
-    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin)
+    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin, applyCookies = cookieBridge::applyStoredCookies)
 
     override suspend fun getHistories(
         userId: String,
@@ -56,12 +56,11 @@ class KtorOnlineWatchHistoryRepository(
         val token = requireMutationCsrfToken(csrfToken)
 
         suspend fun submit(csrf: String): io.ktor.client.statement.HttpResponse {
-            val cookieHeader = cookieBridge.storedCookieHeader()
             return client.delete("$baseUrl/user/tab-item/$videoCode") {
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header(HttpHeaders.Accept, "application/json, text/plain, */*")
                 header("X-CSRF-TOKEN", csrf)
-                cookieHeader?.let { header(HttpHeaders.Cookie, it) }
+                cookieBridge.applyStoredCookies(this)
                 setBody(FormDataContent(parameters { append("tab", "histories") }))
             }
         }

@@ -1,5 +1,4 @@
 import SwiftUI
-import Han1meShared
 
 protocol PaginatedSnapshot {
     var page: Int32 { get }
@@ -113,7 +112,7 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
             let page = requestedPage ?? existingSnapshot?.page ?? 1
             let generation = requestGeneration
             Task { [weak self] in
-                await self?.retryAfterCloudflare(page: page, appendingTo: existingSnapshot, generation: generation)
+                await self?.retryAfterCloudflare(page: page, appendingTo: existingSnapshot, generation: generation, error: error)
             }
             return
         }
@@ -141,7 +140,7 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     }
 
     /// Retries after Cloudflare challenge is resolved.
-    private func retryAfterCloudflare(page: Int32, appendingTo existingSnapshot: S?, generation: Int) async {
+    private func retryAfterCloudflare(page: Int32, appendingTo existingSnapshot: S?, generation: Int, error: Error) async {
         guard !isRetryingCF, generation == requestGeneration else { return }
         isRetryingCF = true
         defer { isRetryingCF = false }
@@ -149,8 +148,13 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
         let resolved = await CloudflareRetryCenter.waitForResolution()
         // Filters can change while the challenge is open. Never replay an
         // older snapshot under the new query's generation.
-        if resolved, generation == requestGeneration, !Task.isCancelled {
+        guard generation == requestGeneration, !Task.isCancelled else { return }
+        if resolved {
             await executeLoad(page: page, appendingTo: existingSnapshot, generation: generation)
+        } else {
+            // Cancellation/failure must leave a retryable page, not a spinner.
+            // isRetryingCF remains true here so this cannot reopen the challenge.
+            applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
         }
     }
 }

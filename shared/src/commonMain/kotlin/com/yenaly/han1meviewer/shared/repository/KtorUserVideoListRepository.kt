@@ -27,7 +27,7 @@ class KtorUserVideoListRepository(
     private val videoLanguageProvider: () -> String = { "zht" },
 ) : UserVideoListRepository {
     private val cookieBridge = KtorCookieBridge(sessionStore, baseUrl, videoLanguageProvider)
-    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin)
+    private val client: HttpClient = client ?: createHan1meHttpClient(saveCookies = cookieBridge::saveResponseCookies, isAlreadyLogin = cookieBridge::hasConfirmedLogin, applyCookies = cookieBridge::applyStoredCookies)
 
     override suspend fun getUserVideoList(
         userId: String,
@@ -69,7 +69,6 @@ class KtorUserVideoListRepository(
         val token = requireMutationCsrfToken(csrfToken)
 
         suspend fun submit(csrf: String): io.ktor.client.statement.HttpResponse {
-            val cookieHeader = cookieBridge.storedCookieHeader()
             return client.submitForm(
                 url = "$baseUrl/deletePlayitem",
                 formParameters = parameters {
@@ -80,7 +79,7 @@ class KtorUserVideoListRepository(
             ) {
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
-                cookieHeader?.let { header(HttpHeaders.Cookie, it) }
+                cookieBridge.applyStoredCookies(this)
             }
         }
 
@@ -114,7 +113,6 @@ class KtorUserVideoListRepository(
         val token = requireMutationCsrfToken(csrfToken)
 
         suspend fun submit(csrf: String): io.ktor.client.statement.HttpResponse {
-            val cookieHeader = cookieBridge.storedCookieHeader()
             return client.submitForm(
                 url = "$baseUrl/save",
                 formParameters = parameters {
@@ -127,7 +125,7 @@ class KtorUserVideoListRepository(
             ) {
                 header(HttpHeaders.UserAgent, HanimeNetworkDefaults.DEFAULT_USER_AGENT)
                 header("X-CSRF-TOKEN", csrf)
-                cookieHeader?.let { header(HttpHeaders.Cookie, it) }
+                cookieBridge.applyStoredCookies(this)
             }
         }
 

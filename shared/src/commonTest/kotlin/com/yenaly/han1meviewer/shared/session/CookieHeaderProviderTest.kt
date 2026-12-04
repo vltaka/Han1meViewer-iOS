@@ -68,6 +68,24 @@ class CookieHeaderProviderTest {
     }
 
     @Test
+    fun selectedLanguageOverridesImportedCookiesAcrossPaths() = runTest {
+        val provider = CookieHeaderProvider(MemorySessionStore(listOf(
+            SessionCookie(name = "user_lang", value = "zht", domain = ".hanime1.me"),
+            SessionCookie(name = "user_lang", value = "jpn", domain = "hanime1.me", path = "/watch"),
+            SessionCookie(name = "hanime1_session", value = "session", domain = "hanime1.me"),
+        )))
+
+        assertEquals(
+            "user_lang=zhs; hanime1_session=session",
+            provider.buildCookieHeader("hanime1.me", requestPath = "/watch", videoLanguage = "zhs"),
+        )
+        assertEquals(
+            "user_lang=zht; hanime1_session=session",
+            provider.buildCookieHeader("hanime1.me", requestPath = "/watch", videoLanguage = "zht"),
+        )
+    }
+
+    @Test
     fun deduplicatesCookiesByNamePreferringExactDomain() = runTest {
         val store = MemorySessionStore(
             listOf(

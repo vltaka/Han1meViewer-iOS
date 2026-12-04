@@ -1,12 +1,16 @@
 package com.yenaly.han1meviewer.shared.auth
 
 import com.yenaly.han1meviewer.shared.model.HomePage
+import com.yenaly.han1meviewer.shared.model.DomainError
+import com.yenaly.han1meviewer.shared.model.DomainException
 import com.yenaly.han1meviewer.shared.model.SessionCookie
 import com.yenaly.han1meviewer.shared.repository.HomeRepository
 import com.yenaly.han1meviewer.shared.session.MemorySessionStore
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class WebLoginFeatureTest {
@@ -117,10 +121,33 @@ class WebLoginFeatureTest {
             cookieHeader = "hanime1_session=session-value",
             domain = "hanime1.me",
         )
-        repository.error = RuntimeException("timeout")
+        val errors = listOf(
+            RuntimeException("timeout"),
+            DomainException(DomainError.Network("temporarily unavailable", 503)),
+            DomainException(DomainError.CloudflareBlocked("verification required")),
+            DomainException(DomainError.Parse("temporary page parse failure")),
+        )
+        val savedCookies = store.loadCookies()
+        for (error in errors) {
+            repository.error = error
+            val thrown = assertFailsWith<Exception> { feature.currentSessionSnapshot() }
+            assertSame(error, thrown)
+            assertEquals(savedCookies, store.loadCookies())
+        }
+        repository.error = null
+        assertTrue(feature.currentSessionSnapshot().isLoggedIn)
+    }
+
+    @Test
+    fun currentSessionClearsCookiesOnConfirmedAuthFailure() = runTest {
+        val store = MemorySessionStore()
+        val repository = FakeHomeRepository.loggedIn()
+        val feature = WebLoginFeature(store, repository)
+        feature.importConfirmedLoginCookieHeader("hanime1_session=session-value", "hanime1.me")
+        repository.error = DomainException(DomainError.Auth("session expired"))
 
         assertEquals(false, feature.currentSessionSnapshot().isLoggedIn)
-        assertTrue(store.loadCookies().isNotEmpty())
+        assertTrue(store.loadCookies().isEmpty())
     }
 
 

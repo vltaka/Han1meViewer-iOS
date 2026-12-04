@@ -355,6 +355,7 @@ struct RelatedVideoGrid: View {
 }
 
 struct TabletRelatedSidebar: View {
+    @Environment(\.playerStatusBarInset) private var statusBarInset
     let videos: [VideoRelatedRow]
     let videoFeature: VideoFeature
     let commentFeature: CommentFeature
@@ -456,6 +457,7 @@ struct TabletRelatedSidebar: View {
                 containerWidth = width
             }
         }
+        .padding(.top, statusBarInset)
         .padding(.bottom, 24)
     }
 }

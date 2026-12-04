@@ -10,6 +10,7 @@ struct VideoDetailView: View {
     @StateObject private var commentViewModel: CommentViewModel
     @State private var selectedTab = VideoPageTab.introduction
     @State private var isPlayerFullscreen = false
+    @State private var ownsFullscreenOrientation = false
     @State private var pushedSeriesVideoCode: String?
     @State private var pushedSeriesFullscreen = false
     @State private var isPushingSeriesVideo = false
@@ -74,7 +75,6 @@ struct VideoDetailView: View {
             // again, producing the slide-in/out animation.
             .hidesTabBarOnAppear()
             .statusBarHidden(isPlayerFullscreen)
-            .ignoresSafeArea(edges: isPlayerFullscreen ? .all : [])
             .playerStatusBarAppearance(isFullscreen: isPlayerFullscreen)
             .task {
                 viewModel.loadIfNeeded(videoCode: videoCode)
@@ -83,8 +83,9 @@ struct VideoDetailView: View {
                 viewModel.flushPlaybackPosition()
                 // KSPlayer pauses itself in its own .onDisappear; the
                 // detail VM no longer owns a player.
-                if isPlayerFullscreen {
+                if ownsFullscreenOrientation {
                     AppOrientationController.shared.unlockAfterFullscreen()
+                    ownsFullscreenOrientation = false
                 }
             }
             // Apple-Music-style centred HUD for action results
@@ -142,8 +143,10 @@ struct VideoDetailView: View {
                 guard !Task.isCancelled, isPlayerFullscreen == newValue else { return }
                 if newValue {
                     AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
-                } else {
+                    ownsFullscreenOrientation = true
+                } else if ownsFullscreenOrientation {
                     AppOrientationController.shared.unlockAfterFullscreen()
+                    ownsFullscreenOrientation = false
                 }
             }
     }
@@ -270,7 +273,10 @@ struct VideoDetailView: View {
             onBack: { dismiss() },
             onNaturalSize: { size in
                 videoNaturalSize = size
-                if isPlayerFullscreen { AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation) }
+                if isPlayerFullscreen {
+                    AppOrientationController.shared.lockForFullscreen(to: fullscreenOrientation)
+                    ownsFullscreenOrientation = true
+                }
             },
             onSelectEpisode: { code in
                 viewModel.flushPlaybackPosition()

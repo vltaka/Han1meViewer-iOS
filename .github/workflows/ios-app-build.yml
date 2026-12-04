@@ -50,6 +50,25 @@ jobs:
             -o "$RUNNER_TEMP/verify-player-playback"
           "$RUNNER_TEMP/verify-player-playback"
 
+      - name: Verify download file validation and replacement
+        run: |
+          swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
+            iosApp/Features/Downloads/DownloadFileStore.swift \
+            iosApp/Features/Downloads/DownloadModels.swift \
+            tests/download-files/main.swift \
+            -o "$RUNNER_TEMP/verify-download-files"
+          "$RUNNER_TEMP/verify-download-files"
+
+      - name: Verify pagination verification cancellation and retry
+        timeout-minutes: 2
+        run: |
+          swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
+            -parse-as-library \
+            iosApp/Core/UI/PaginatedViewModel.swift \
+            tests/pagination-regressions/PaginationRegressionTests.swift \
+            -o "$RUNNER_TEMP/verify-pagination-regressions"
+          "$RUNNER_TEMP/verify-pagination-regressions"
+
       - name: Install and verify Metal Toolchain
         run: |
           xcodebuild -downloadComponent metalToolchain

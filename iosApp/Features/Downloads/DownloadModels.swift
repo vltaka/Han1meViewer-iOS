@@ -31,7 +31,8 @@ struct DownloadUIItem: Identifiable, Equatable {
 
     var isFinished: Bool { state == .finished }
 
-    var localFileURL: URL { URL(fileURLWithPath: localPath) }
+    // Rebind old persisted paths to the current app container after updates.
+    var localFileURL: URL { DownloadFileStore.videoURL(videoCode: videoCode, quality: quality) }
 
     var localCoverURL: URL {
         DownloadFileStore.coverURL(videoCode: videoCode, quality: quality)

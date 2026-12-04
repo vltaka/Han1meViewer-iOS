@@ -13,13 +13,14 @@ class CookieHeaderProvider(
         videoLanguage: String = "zht",
     ): String? {
         val now = currentEpochMillis()
+        val prefCookies = preferencesCookies(domain, videoLanguage)
         val storedCookies = sessionStore.loadCookies()
             .filter { cookie -> cookie.matchesDomain(domain) }
             .filter { cookie -> cookie.matchesPath(requestPath) }
             .filter { cookie -> cookie.expiresAtEpochMillis == null || cookie.expiresAtEpochMillis > now }
             .filter { cookie -> !cookie.secure || isSecureTransport }
-        val prefCookies = preferencesCookies(domain, videoLanguage)
-            .filter { pref -> storedCookies.none { it.name == pref.name } }
+            // App preferences take precedence over cookies imported from the web view.
+            .filter { cookie -> prefCookies.none { it.name == cookie.name } }
         val cookies = storedCookies + prefCookies
 
         if (cookies.isEmpty()) return null

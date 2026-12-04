@@ -15,7 +15,7 @@ final class DownloadURLRefresher {
         let sources = (0..<Int(snapshot.playbackSourceCount())).compactMap {
             snapshot.playbackSourceAt(index: Int32($0))
         }
-        return sources.first(where: { $0.label == quality })?.url ?? sources.first?.url
+        return sources.first(where: { $0.label == quality })?.url
     }
 
     nonisolated static func isLinkExpiry(status: Int?, error: NSError) -> Bool {

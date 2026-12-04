@@ -7,7 +7,18 @@ private struct AppContentColorSchemeKey: EnvironmentKey {
     static let defaultValue: ColorScheme? = nil
 }
 
+private struct PlayerStatusBarInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 extension EnvironmentValues {
+    /// Captured before the playback page extends under the system status bar.
+    /// Only interactive content uses this inset; video/backgrounds stay edge-to-edge.
+    var playerStatusBarInset: CGFloat {
+        get { self[PlayerStatusBarInsetKey.self] }
+        set { self[PlayerStatusBarInsetKey.self] = newValue }
+    }
+
     var appContentColorScheme: ColorScheme? {
         get { self[AppContentColorSchemeKey.self] }
         set { self[AppContentColorSchemeKey.self] = newValue }
@@ -28,26 +39,15 @@ private struct PlayerStatusBarAppearance: ViewModifier {
     @Environment(\.colorScheme) private var inheritedColorScheme
 
     func body(content: Content) -> some View {
-        content
-            .environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)
-            .background(PlayerStatusBarStyleBridge())
-            .overlay {
-                GeometryReader { proxy in
-                    // Only paint the existing system status safe area. The
-                    // video, its controls and the sidebar keep their frames.
-                    if !isFullscreen, proxy.safeAreaInsets.top > 0 {
-                        LinearGradient(
-                            colors: [Color(white: 0.10), .black],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: proxy.safeAreaInsets.top)
-                        .offset(y: -proxy.safeAreaInsets.top)
-                    }
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
+        GeometryReader { safeArea in
+            content
+                .environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)
+                .environment(\.playerStatusBarInset, isFullscreen ? 0 : safeArea.safeAreaInsets.top)
+                // Extend the actual page, not a colored status-bar overlay.
+                // Read the inset above this modifier so controls can still avoid it.
+                .ignoresSafeArea(.container, edges: isFullscreen ? .all : .top)
+                .background(PlayerStatusBarStyleBridge())
+        }
     }
 }
 

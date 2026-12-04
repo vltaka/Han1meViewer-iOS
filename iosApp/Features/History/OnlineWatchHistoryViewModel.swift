@@ -85,13 +85,13 @@ final class OnlineWatchHistoryViewModel: PaginatedViewModel<OnlineWatchHistorySc
                 return
             }
 
-            let screenSnapshot = OnlineWatchHistoryScreenSnapshot(snapshot, appendingTo: existingSnapshot)
+            let screenSnapshot = OnlineWatchHistoryScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
             applyLoadResult(screenSnapshot)
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled, generation == currentGeneration else { return }
-            applyLoadError(error, appendingTo: existingSnapshot)
+            applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
         }
     }
 }

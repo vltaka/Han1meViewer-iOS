@@ -1,0 +1,106 @@
+import SwiftUI
+import Combine
+
+// Test doubles for the app services used by the real PaginatedViewModel.
+private enum VerificationError: Error { case required }
+enum DomainErrorCode {
+    static func isCloudflare(_ error: Error) -> Bool { error is VerificationError }
+}
+enum ErrorMessage {
+    static func userFriendly(_ error: Error) -> String { "Verification required" }
+}
+enum AppLogger { static func log(_ message: String) {} }
+@MainActor enum CloudflareChallengeCenter {
+    static var requests = 0
+    static func requestChallenge() { requests += 1 }
+}
+@MainActor enum CloudflareRetryCenter {
+    static var resolved = false
+    static func waitForResolution() async -> Bool { resolved }
+}
+
+private struct Snapshot: PaginatedSnapshot {
+    let page: Int32
+    var hasNext = true
+    var loadMoreError: String?
+    var lastItemID: String? { "last" }
+    func withLoadMoreError(_ message: String) -> Self {
+        var updated = self
+        updated.loadMoreError = message
+        return updated
+    }
+}
+
+@MainActor private final class Model: PaginatedViewModel<Snapshot> {
+    var calls = 0
+    var succeedsImmediately = false
+    var succeedsAfterChallenge = false
+    override func executeLoad(page: Int32, appendingTo snapshot: Snapshot?, generation: Int) async {
+        calls += 1
+        guard generation == currentGeneration else { return }
+        if succeedsImmediately || (succeedsAfterChallenge && calls > 1) {
+            applyLoadResult(Snapshot(page: page))
+        } else {
+            applyLoadError(VerificationError.required, appendingTo: snapshot, requestedPage: page)
+        }
+    }
+}
+
+@main private struct PaginationRegressionTests {
+    @MainActor static func observe(
+        _ model: Model,
+        matching predicate: @escaping (Model.State) -> Bool,
+        action: () -> Void
+    ) async -> Model.State {
+        var observation: AnyCancellable?
+        let state: Model.State = await withCheckedContinuation { continuation in
+            observation = model.$state.filter(predicate).first().sink { state in
+                continuation.resume(returning: state)
+            }
+            action()
+        }
+        observation?.cancel()
+        return state
+    }
+
+    @MainActor static func main() async {
+        CloudflareRetryCenter.resolved = false
+        CloudflareChallengeCenter.requests = 0
+        let initial = Model()
+        let initialState = await observe(initial, matching: {
+            if case .failed = $0 { return true }
+            return false
+        }, action: { initial.load() })
+        precondition(!initialState.isLoading)
+        precondition(CloudflareChallengeCenter.requests == 1)
+        print("PASS: cancelling first-page verification leaves a retryable error")
+
+        let paged = Model()
+        paged.applyLoadResult(Snapshot(page: 3))
+        let cancelledPage = await observe(paged, matching: {
+            if case .loaded(let snapshot) = $0 { return snapshot.loadMoreError != nil }
+            return false
+        }, action: { paged.loadMoreIfNeeded(currentItemID: "last") })
+        guard case .loaded(let preserved) = cancelledPage else { fatalError("Missing existing results") }
+        precondition(preserved.page == 3 && preserved.hasNext)
+        paged.succeedsImmediately = true
+        let retriedPage = await observe(paged, matching: {
+            if case .loaded(let snapshot) = $0 { return snapshot.page == 4 }
+            return false
+        }, action: { paged.loadMoreIfNeeded(currentItemID: "last") })
+        precondition(!retriedPage.isLoading)
+        print("PASS: cancelling pagination preserves results and permits retrying the same next page")
+
+        CloudflareRetryCenter.resolved = true
+        CloudflareChallengeCenter.requests = 0
+        let resolved = Model()
+        resolved.succeedsAfterChallenge = true
+        _ = await observe(resolved, matching: {
+            if case .loaded = $0 { return true }
+            return false
+        }, action: { resolved.load() })
+        precondition(resolved.calls == 2)
+        precondition(CloudflareChallengeCenter.requests == 1)
+        print("PASS: successful verification still retries exactly once")
+    }
+}

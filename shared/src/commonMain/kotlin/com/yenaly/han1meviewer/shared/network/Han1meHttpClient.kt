@@ -6,6 +6,10 @@ import com.yenaly.han1meviewer.shared.repository.HanimeNetworkDefaults
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.HttpClientConfig
+import io.ktor.client.plugins.api.SendingRequest
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.util.AttributeKey
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.http.HttpMethod
 import io.ktor.client.plugins.HttpResponseValidator
@@ -21,12 +25,20 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
+internal val SessionBoundHost = AttributeKey<String>("Han1meSessionBoundHost")
+
 internal fun createHan1meHttpClient(
     saveCookies: (suspend (io.ktor.client.statement.HttpResponse) -> Unit)? = null,
     isAlreadyLogin: (suspend () -> Boolean)? = null,
     engine: HttpClientEngine? = null,
+    applyCookies: (suspend (HttpRequestBuilder) -> Unit)? = null,
 ): HttpClient {
     val config: HttpClientConfig<*>.() -> Unit = {
+        if (applyCookies != null) {
+            install(createClientPlugin("Han1meRequestCookies") {
+                on(SendingRequest) { request, _ -> applyCookies(request) }
+            })
+        }
         install(ContentNegotiation) {
             json(
                 Json {
@@ -46,6 +58,11 @@ internal fun createHan1meHttpClient(
             socketTimeoutMillis = 30_000
         }
         install(HttpRequestRetry) {
+            // Apply the same safety policy to Ktor's response-based retries.
+            retryIf { request, response ->
+                request.method in setOf(HttpMethod.Get, HttpMethod.Head) &&
+                    request.attributes.getOrNull(SessionBoundHost) == null && response.status.value >= 500
+            }
             // Read-only GET/HEAD requests fall back across the backup
             // domains (matching Android HANIME_URL) when the primary is
             // Cloudflare-blocked or unreachable. POST mutations are never
@@ -53,6 +70,8 @@ internal fun createHan1meHttpClient(
             // to the domain the page was loaded from.
             retryOnExceptionIf(maxRetries = HanimeNetworkDefaults.BACKUP_HOSTNAMES.size - 1) { request, cause ->
                 if (request.method !in setOf(HttpMethod.Get, HttpMethod.Head)) return@retryOnExceptionIf false
+                // An anonymous backup response cannot verify the primary login.
+                if (request.attributes.getOrNull(SessionBoundHost) != null) return@retryOnExceptionIf false
                 when (cause) {
                     is DomainException -> cause.error is DomainError.CloudflareBlocked ||
                         cause.error is DomainError.IpBlocked
@@ -64,7 +83,10 @@ internal fun createHan1meHttpClient(
                 if (host in HanimeNetworkDefaults.BACKUP_HOSTNAMES &&
                     request.method in setOf(HttpMethod.Get, HttpMethod.Head)
                 ) {
-                    HanimeNetworkDefaults.BACKUP_HOSTNAMES.getOrNull(retryCount)?.let { request.url.host = it }
+                    HanimeNetworkDefaults.BACKUP_HOSTNAMES.getOrNull(retryCount)?.let { nextHost ->
+                        if (nextHost != host) request.headers.remove(HttpHeaders.Cookie)
+                        request.url.host = nextHost
+                    }
                 }
             }
             exponentialDelay()

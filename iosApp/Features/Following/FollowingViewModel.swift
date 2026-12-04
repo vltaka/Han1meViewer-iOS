@@ -17,13 +17,13 @@ final class FollowingViewModel: PaginatedViewModel<FollowingScreenSnapshot> {
                 setFailed(String(localized: "following.auth.required"))
                 return
             }
-            let screenSnapshot = FollowingScreenSnapshot(snapshot, appendingTo: existingSnapshot)
+            let screenSnapshot = FollowingScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
             applyLoadResult(screenSnapshot)
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled, generation == currentGeneration else { return }
-            applyLoadError(error, appendingTo: existingSnapshot)
+            applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
         }
     }
 }

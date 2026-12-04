@@ -40,7 +40,9 @@ struct CachedRemoteImage: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .task(id: retryAttempt) {
+                    // Loading and failure share this placeholder. Key the task
+                    // on failure so it runs when the request actually fails.
+                    .task(id: state.error != nil) {
                         guard state.error != nil,
                               retryAttempt < Self.retryDelays.count else {
                             return

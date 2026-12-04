@@ -17,6 +17,7 @@ final class VideoDetailViewModel: ObservableObject {
     private let videoFeature: VideoFeature
     private var loadedVideoCode: String?
     private var loadingVideoCode: String?
+    private var loadRequestID = UUID()
     private var loadTask: Task<Void, Never>?
     private var pendingPlaybackMillis: Int64?
     private var progressSavePolicy = KSPlayerProgressSavePolicy()
@@ -38,29 +39,33 @@ final class VideoDetailViewModel: ObservableObject {
     func load(videoCode: String) {
         flushPlaybackPosition()
         loadTask?.cancel()
+        let requestID = UUID()
+        loadRequestID = requestID
         loadedVideoCode = nil
         pendingPlaybackMillis = nil
         progressSavePolicy.reset()
         loadingVideoCode = videoCode
         state = .loading
         loadTask = Task { [weak self] in
-            await self?.loadVideo(videoCode: videoCode)
+            await self?.loadVideo(videoCode: videoCode, requestID: requestID)
         }
     }
 
     func refresh(videoCode: String) async {
         flushPlaybackPosition()
         loadTask?.cancel()
+        let requestID = UUID()
+        loadRequestID = requestID
         loadedVideoCode = nil
         pendingPlaybackMillis = nil
         progressSavePolicy.reset()
         loadingVideoCode = videoCode
-        await loadVideo(videoCode: videoCode)
+        await loadVideo(videoCode: videoCode, requestID: requestID)
     }
 
-    private func loadVideo(videoCode: String) async {
+    private func loadVideo(videoCode: String, requestID: UUID) async {
         defer {
-            if loadingVideoCode == videoCode {
+            if loadRequestID == requestID {
                 loadingVideoCode = nil
             }
         }
@@ -69,7 +74,7 @@ final class VideoDetailViewModel: ObservableObject {
             let snapshot = try await CloudflareRetryCenter.retryOnCloudflare {
                 try await self.videoFeature.loadVideo(videoCode: videoCode)
             }
-            guard !Task.isCancelled, loadingVideoCode == videoCode else { return }
+            guard !Task.isCancelled, loadRequestID == requestID else { return }
             loadedVideoCode = videoCode
             pendingPlaybackMillis = snapshot.playbackPositionMillis
             progressSavePolicy.reset(position: snapshot.playbackPositionMillis)
@@ -77,7 +82,7 @@ final class VideoDetailViewModel: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
-            guard !Task.isCancelled, loadingVideoCode == videoCode else { return }
+            guard !Task.isCancelled, loadRequestID == requestID else { return }
             AppLogger.log("video load failed v=\(videoCode): \(ErrorMessage.userFriendly(error))")
             state = .failed(ErrorMessage.userFriendly(error))
         }
