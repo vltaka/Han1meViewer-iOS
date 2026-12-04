@@ -82,10 +82,42 @@ class PlayerInteractionContracts(unittest.TestCase):
         status = auxiliary[auxiliary.index("struct KSPlayerFullscreenStatusBar:"):auxiliary.index("struct KSPlayerEpisodesDrawer:")]
         self.assertLess(status.index("Text(context.date"), status.index('Label(speedText'))
         self.assertLess(status.index('Label(speedText'), status.index('Image(systemName: batteryState'))
+        self.assertLess(status.index('Text(batteryLevel'), status.index('Image(systemName: batteryState'))
+        self.assertIn(r'.environment(\.layoutDirection, .leftToRight)', status)
         self.assertIn("Spacer(minLength: 8 * scale)", status)
         self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", status)
         self.assertIn("maxHeight: menuMaxHeight", controls)
         self.assertIn("220 * scale, maxHeight", controls)
+
+    def test_player_status_chrome_preserves_content_theme_and_restores_on_exit(self):
+        appearance = source("iosApp/Core/System/PlayerStatusBarAppearance.swift")
+        app = source("iosApp/App/Han1meViewerApp.swift")
+        self.assertIn(".modifier(AppContentAppearanceScope())", app)
+        self.assertIn(r".environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)", appearance)
+        self.assertIn("page.overrideUserInterfaceStyle = .dark", appearance)
+        self.assertIn("page.overrideUserInterfaceStyle = originalStyle", appearance)
+        exit_handler = appearance[appearance.index("override func viewWillDisappear"):appearance.index("func applyAppearanceIfVisible")]
+        self.assertIn("restoreAppearance()", exit_handler)
+        self.assertIn("navigation.topViewController === controller", appearance)
+        self.assertNotIn("preferredColorScheme(", appearance)
+        self.assertNotIn("UIApplication.shared", appearance)
+        self.assertNotIn("window?.overrideUserInterfaceStyle", appearance)
+
+    def test_inline_status_background_keeps_safe_area_and_fullscreen_status_hidden(self):
+        appearance = source("iosApp/Core/System/PlayerStatusBarAppearance.swift")
+        self.assertIn("if !isFullscreen, proxy.safeAreaInsets.top > 0", appearance)
+        self.assertIn("LinearGradient(", appearance)
+        self.assertIn(".frame(height: proxy.safeAreaInsets.top)", appearance)
+        self.assertIn(".offset(y: -proxy.safeAreaInsets.top)", appearance)
+        self.assertIn(".allowsHitTesting(false)", appearance)
+        for path, state in (
+            ("iosApp/Features/VideoDetail/VideoDetailView.swift", "isPlayerFullscreen"),
+            ("iosApp/Player/LocalVideoPlayerView.swift", "isFullscreen"),
+        ):
+            with self.subTest(path=path):
+                page = source(path)
+                self.assertIn(f".playerStatusBarAppearance(isFullscreen: {state})", page)
+                self.assertIn(f".statusBarHidden({state})", page)
 
     def test_old_source_progress_and_finish_callbacks_are_ignored(self):
         view = source("iosApp/Player/KSPlayerView.swift")

@@ -60,6 +60,7 @@ struct LocalVideoPlayerView: View {
         .logScreen("LocalPlayer v=\(videoCode)")
         .statusBarHidden(isFullscreen)
         .ignoresSafeArea(edges: isFullscreen ? .all : [])
+        .playerStatusBarAppearance(isFullscreen: isFullscreen)
         .onDisappear {
             if isFullscreen {
                 AppOrientationController.shared.unlockAfterFullscreen()

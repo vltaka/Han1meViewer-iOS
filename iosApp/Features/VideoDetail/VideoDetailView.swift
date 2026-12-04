@@ -75,6 +75,7 @@ struct VideoDetailView: View {
             .hidesTabBarOnAppear()
             .statusBarHidden(isPlayerFullscreen)
             .ignoresSafeArea(edges: isPlayerFullscreen ? .all : [])
+            .playerStatusBarAppearance(isFullscreen: isPlayerFullscreen)
             .task {
                 viewModel.loadIfNeeded(videoCode: videoCode)
             }

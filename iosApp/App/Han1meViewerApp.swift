@@ -90,6 +90,7 @@ struct Han1meViewerApp: App {
                         cloudflareFeature: sharedEnvironment.cloudflareFeature()
                     )
                 )
+                .modifier(AppContentAppearanceScope())
         }
     }
 
