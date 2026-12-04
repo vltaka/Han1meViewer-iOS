@@ -68,7 +68,7 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn("private var storedEpisodeCoverScale = 1.25", drawer)
         self.assertIn("Slider(value: episodeCoverScaleBinding", drawer)
 
-    def test_fullscreen_status_stays_left_aligned_and_menus_are_height_bounded(self):
+    def test_fullscreen_status_keeps_time_and_speed_left_battery_right_and_menus_bounded(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         auxiliary = source("iosApp/Player/KSPlayerAuxiliaryControls.swift")
         self.assertIn("if isFullscreen {\n                            fullscreenInfoRow", controls)
@@ -76,10 +76,13 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn("KSPlayerFullscreenStatusBar", info_row)
         self.assertIn("titleLabel", info_row)
         self.assertIn(".frame(maxWidth: .infinity, alignment: .center)", info_row)
+        self.assertNotIn(".frame(width: sideReserve", info_row)
         for content in (controls, source("iosApp/Player/KSPlayerView.swift")):
             self.assertIn("let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4", content)
         status = auxiliary[auxiliary.index("struct KSPlayerFullscreenStatusBar:"):auxiliary.index("struct KSPlayerEpisodesDrawer:")]
-        self.assertLess(status.index('Image(systemName: batteryState'), status.index('Text(context.date'))
+        self.assertLess(status.index("Text(context.date"), status.index('Label(speedText'))
+        self.assertLess(status.index('Label(speedText'), status.index('Image(systemName: batteryState'))
+        self.assertIn("Spacer(minLength: 8 * scale)", status)
         self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", status)
         self.assertIn("maxHeight: menuMaxHeight", controls)
         self.assertIn("220 * scale, maxHeight", controls)

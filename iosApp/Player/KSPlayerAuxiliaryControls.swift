@@ -58,14 +58,17 @@ struct KSPlayerFullscreenStatusBar: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             HStack(spacing: 14 * scale) {
+                HStack(spacing: 14 * scale) {
+                    Text(context.date, style: .time)
+                    Label(speedText ?? "—", systemImage: "arrow.down")
+                        .accessibilityLabel("视频下载速度 \(speedText ?? "暂无数据")")
+                }
+                Spacer(minLength: 8 * scale)
                 HStack(spacing: 4 * scale) {
                     Image(systemName: batteryState == .charging ? "battery.100percent.bolt" : batterySymbol)
                     Text(batteryLevel >= 0 ? "\(Int((batteryLevel * 100).rounded()))%" : "—")
                 }
                 .accessibilityLabel("电量 \(batteryLevel >= 0 ? String(Int((batteryLevel * 100).rounded())) + "%" : "未知")")
-                Text(context.date, style: .time)
-                Label(speedText ?? "—", systemImage: "arrow.down")
-                    .accessibilityLabel("视频下载速度 \(speedText ?? "暂无数据")")
             }
             .font(.system(size: 12 * scale, weight: .medium, design: .monospaced))
             .foregroundStyle(.white)

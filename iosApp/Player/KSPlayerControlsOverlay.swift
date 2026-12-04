@@ -135,7 +135,6 @@ struct KSPlayerControlsOverlay: View {
         let sideReserve = min(200 * controlScale, max(0, (availableWidth - 80 * controlScale) / 2))
         return ZStack {
             KSPlayerFullscreenStatusBar(speedText: speedText, scale: controlScale)
-                .frame(width: sideReserve, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             titleLabel
                 .padding(.horizontal, sideReserve)
