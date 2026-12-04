@@ -38,10 +38,10 @@ struct KSPlayerControlsOverlay: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let horizontalInset = max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing))
-            let topInset = max(isFullscreen ? 5 : 12, proxy.safeAreaInsets.top)
+            let horizontalInset: CGFloat = isFullscreen ? max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) : 16
+            let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4
             let bottomInset = max(14, proxy.safeAreaInsets.bottom)
-            let displayMenuHeight = max(44, proxy.size.height - topInset - (isFullscreen ? 18 * controlScale : 0) - max(44, 44 * controlScale) - 8)
+            let displayMenuHeight = max(44, proxy.size.height - topInset - (isFullscreen ? 20 * controlScale + 2 : 0) - max(44, 44 * controlScale) - 8)
             ZStack {
                 if activePopupMenu != nil {
                     Color.clear
@@ -50,11 +50,20 @@ struct KSPlayerControlsOverlay: View {
                 }
                 VStack(spacing: 0) {
                     VStack(spacing: isFullscreen ? 2 : 7) {
-                        if isFullscreen { KSPlayerFullscreenStatusBar(speedText: speedText, scale: controlScale) }
-                        topBar(compact: proxy.size.width < max(520, 352 * controlScale), menuMaxHeight: displayMenuHeight)
+                        if isFullscreen {
+                            fullscreenInfoRow(availableWidth: proxy.size.width - 2 * horizontalInset)
+                        }
+                        topBar(compact: proxy.size.width - 2 * horizontalInset < 520, menuMaxHeight: displayMenuHeight)
                     }
                     .zIndex(activePopupMenu == "display-mode" ? 6 : 1)
-                    Spacer(minLength: 12)
+                    if activePopupMenu == nil {
+                        centerControls(scale: transportScale)
+                            .padding(.horizontal, lockPosition == .bottomLeft ? 0 : max(44, 44 * controlScale) + 8)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(.vertical, 6)
+                    } else {
+                        Spacer(minLength: 12)
+                    }
                     bottomControls(
                         availableWidth: proxy.size.width - 2 * horizontalInset,
                         availableHeight: proxy.size.height - bottomInset - topInset
@@ -67,8 +76,10 @@ struct KSPlayerControlsOverlay: View {
                 .zIndex(1)
 
                 if activePopupMenu == nil {
-                    centerControls(scale: min(transportScale, max(0.75, (proxy.size.width - 32) / (isFullscreen ? 216 : 192))))
-                    KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale) {
+                    KSPlayerPositionedLockButton(
+                        position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale,
+                        horizontalInset: horizontalInset, bottomInset: bottomInset
+                    ) {
                         isPlaybackLocked.toggle()
                         if isPlaybackLocked { onCancelAutoHide() } else { onScheduleAutoHide() }
                     }
@@ -120,12 +131,27 @@ struct KSPlayerControlsOverlay: View {
         .accessibilityLabel("\(backward ? "快退" : "快进") \(seekSeconds) 秒")
     }
 
+    private func fullscreenInfoRow(availableWidth: CGFloat) -> some View {
+        let sideReserve = min(200 * controlScale, max(0, (availableWidth - 80 * controlScale) / 2))
+        return ZStack {
+            KSPlayerFullscreenStatusBar(speedText: speedText, scale: controlScale)
+                .frame(width: sideReserve, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            titleLabel
+                .padding(.horizontal, sideReserve)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .frame(height: 20 * controlScale)
+    }
+
     @ViewBuilder
     private func topBar(compact: Bool, menuMaxHeight: CGFloat) -> some View {
-        if compact {
+        if isFullscreen {
+            HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
+        } else if compact {
             VStack(spacing: 0) {
-                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
                 titleLabel.frame(maxWidth: .infinity).padding(.horizontal, 12 * controlScale)
+                HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
             }
         } else {
             ZStack {
@@ -230,12 +256,10 @@ struct KSPlayerControlsOverlay: View {
     }
 
     private func bottomControls(availableWidth: CGFloat, availableHeight: CGFloat) -> some View {
-        // Preserve room for the lock at the requested size; cap the remaining
-        // row only when the inline player's width cannot fit all its controls.
+        // A single viewport policy sizes the whole chrome and the lock, so the
+        // settings ceiling and the rendered controls cannot silently disagree.
         let lockWidth: CGFloat = lockPosition == .bottomLeft ? max(44, 44 * controlScale) : 0
-        let buttonWidth: CGFloat = 48 + 44 + (playbackSources.count > 1 ? 48 : 0) + (hasEpisodes ? 44 : 0)
-        let gapCount: CGFloat = 2 + (playbackSources.count > 1 ? 1 : 0) + (hasEpisodes ? 1 : 0)
-        let scale = min(controlScale, max(0.75, (availableWidth - lockWidth) / (buttonWidth + 10 * gapCount)))
+        let scale = controlScale
         let menuMaxHeight = max(44, availableHeight - max(44, 44 * scale) - 6 * scale)
         return VStack(spacing: 7 * scale) {
             progressRow(scale: scale)
@@ -395,7 +419,7 @@ private struct KSPlayerAnchoredMenuButton: View {
             .font(.system(size: 12 * scale, weight: .semibold, design: .monospaced))
             .foregroundStyle(.white)
             .padding(.horizontal, 10 * scale)
-            .frame(minWidth: max(44, 48 * scale), minHeight: max(44, 44 * scale))
+            .frame(width: 72 * scale, height: max(44, 44 * scale))
             .contentShape(Rectangle())
             .shadow(color: .black.opacity(0.7), radius: 2, x: 0, y: 1)
         }

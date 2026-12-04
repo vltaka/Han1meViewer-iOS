@@ -53,6 +53,7 @@ struct KSPlayerView: View {
     @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
     @AppStorage("player_control_scale") private var storedControlScale = 1.0
     @AppStorage("player_transport_control_scale") private var storedTransportScale = 1.0
+    @AppStorage("player_control_viewport") private var storedControlViewport = ""
     @StateObject private var frameCapture = KSPlayerFrameCapture()
     @StateObject private var videoHealthMonitor = KSPlayerVideoHealthMonitor()
     @State private var hideControlsTask: Task<Void, Never>?
@@ -807,51 +808,71 @@ struct KSPlayerView: View {
         }
     }
 
-    private var controlsOverlay: some View {
-        KSPlayerControlsOverlay(
-            title: snapshot.title,
-            playbackSources: snapshot.playbackSources,
-            activeSource: activeSource,
-            coordinator: coordinator,
-            isFullscreen: $isFullscreen,
-            isPlaybackLocked: $isPlaybackLocked,
-            isPlaying: playbackState.isPlaying,
-            sliderValue: $sliderValue,
-            isSliderEditing: $isSliderEditing,
-            bufferedFraction: statusObserver.bufferedFraction,
-            allowsTapSeeking: tapProgressBarToSeek,
-            savedPlaybackRate: $savedPlaybackRate,
-            displayMode: $displayMode,
-            controlScale: controlScale,
-            transportScale: transportScale,
-            lockPosition: lockPosition,
-            showsSkipButtons: showsSkipButtons,
-            seekSeconds: max(5, min(doubleTapSeekSeconds, 60)),
-            speedText: currentSpeedText,
-            isCapturing: frameCapture.isCapturing,
-            hasEpisodes: !snapshot.playlistVideos.isEmpty,
-            onBack: onBack,
-            onTogglePlayPause: togglePlayPause,
-            onSkip: skipPlayback,
-            onCapture: captureFrame,
-            onOpenEpisodes: openEpisodes,
-            onSelectSource: {
-                switchPlaybackSource(to: $0, automatically: false)
-                scheduleAutoHide()
-            },
-            onSeekCommit: commitSeek,
-            onCancelAutoHide: { hideControlsTask?.cancel() },
-            onScheduleAutoHide: scheduleAutoHide,
-            activePopupMenu: $activeControlMenu
+    private func playerControlViewport(in proxy: GeometryProxy) -> KSPlayerControlViewport {
+        let horizontalInset: CGFloat = isFullscreen ? max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) : 16
+        let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4
+        let bottomInset = max(14, proxy.safeAreaInsets.bottom)
+        return KSPlayerControlViewport(
+            width: Double(max(1, proxy.size.width - 2 * horizontalInset)),
+            height: Double(max(1, proxy.size.height - topInset - bottomInset)),
+            isFullscreen: isFullscreen,
+            hasQuality: snapshot.playbackSources.count > 1,
+            hasEpisodes: !snapshot.playlistVideos.isEmpty
         )
     }
 
-    private var controlScale: CGFloat {
-        CGFloat(KSPlayerControlSizing.normalized(storedControlScale, range: KSPlayerControlSizing.componentScaleRange))
+    private func controlLayout(in viewport: KSPlayerControlViewport) -> KSPlayerControlLayout {
+        viewport.layout(component: storedControlScale, transport: storedTransportScale, showsSkipButtons: showsSkipButtons, lockPosition: lockPosition)
     }
 
-    private var transportScale: CGFloat {
-        CGFloat(KSPlayerControlSizing.normalized(storedTransportScale, range: KSPlayerControlSizing.transportScaleRange))
+    private var controlsOverlay: some View {
+        GeometryReader { proxy in
+            let viewport = playerControlViewport(in: proxy)
+            let layout = controlLayout(in: viewport)
+            KSPlayerControlsOverlay(
+                title: snapshot.title,
+                playbackSources: snapshot.playbackSources,
+                activeSource: activeSource,
+                coordinator: coordinator,
+                isFullscreen: $isFullscreen,
+                isPlaybackLocked: $isPlaybackLocked,
+                isPlaying: playbackState.isPlaying,
+                sliderValue: $sliderValue,
+                isSliderEditing: $isSliderEditing,
+                bufferedFraction: statusObserver.bufferedFraction,
+                allowsTapSeeking: tapProgressBarToSeek,
+                savedPlaybackRate: $savedPlaybackRate,
+                displayMode: $displayMode,
+                controlScale: CGFloat(layout.componentScale),
+                transportScale: CGFloat(layout.transportScale),
+                lockPosition: lockPosition,
+                showsSkipButtons: showsSkipButtons,
+                seekSeconds: max(5, min(doubleTapSeekSeconds, 60)),
+                speedText: currentSpeedText,
+                isCapturing: frameCapture.isCapturing,
+                hasEpisodes: !snapshot.playlistVideos.isEmpty,
+                onBack: onBack,
+                onTogglePlayPause: togglePlayPause,
+                onSkip: skipPlayback,
+                onCapture: captureFrame,
+                onOpenEpisodes: openEpisodes,
+                onSelectSource: {
+                    switchPlaybackSource(to: $0, automatically: false)
+                    scheduleAutoHide()
+                },
+                onSeekCommit: commitSeek,
+                onCancelAutoHide: { hideControlsTask?.cancel() },
+                onScheduleAutoHide: scheduleAutoHide,
+                activePopupMenu: $activeControlMenu
+            )
+            .task(id: viewport.encoded) {
+                if storedControlViewport != viewport.encoded { storedControlViewport = viewport.encoded }
+            }
+        }
+    }
+
+    private var controlScale: CGFloat {
+        CGFloat(KSPlayerControlSizing.normalized(storedControlScale, range: KSPlayerControlSizing.storedComponentScaleRange))
     }
 
     private var lockPosition: KSPlayerLockPosition {
@@ -859,11 +880,18 @@ struct KSPlayerView: View {
     }
 
     private var playbackUnlockOverlay: some View {
-        KSPlayerPositionedLockButton(position: lockPosition, isLocked: true, scale: controlScale) {
-            isPlaybackLocked = false
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { showsControls = true }
-            onControlsVisibilityChanged(true)
-            scheduleAutoHide()
+        GeometryReader { proxy in
+            let layout = controlLayout(in: playerControlViewport(in: proxy))
+            KSPlayerPositionedLockButton(
+                position: lockPosition, isLocked: true, scale: CGFloat(layout.componentScale),
+                horizontalInset: isFullscreen ? max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) : 16,
+                bottomInset: max(14, proxy.safeAreaInsets.bottom)
+            ) {
+                isPlaybackLocked = false
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { showsControls = true }
+                onControlsVisibilityChanged(true)
+                scheduleAutoHide()
+            }
         }
     }
 

@@ -5,6 +5,8 @@ struct KSPlayerPositionedLockButton: View {
     let position: KSPlayerLockPosition
     let isLocked: Bool
     var scale: CGFloat = 1
+    var horizontalInset: CGFloat = 16
+    var bottomInset: CGFloat = 14
     let action: () -> Void
 
     var body: some View {
@@ -15,8 +17,8 @@ struct KSPlayerPositionedLockButton: View {
             action: action
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-        .padding(.horizontal, 16 * scale)
-        .padding(.bottom, position == .bottomLeft ? 14 * scale : 0)
+        .padding(.horizontal, horizontalInset)
+        .padding(.bottom, position == .bottomLeft ? bottomInset : 0)
     }
 
     private var alignment: Alignment {
@@ -56,14 +58,14 @@ struct KSPlayerFullscreenStatusBar: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             HStack(spacing: 14 * scale) {
-                Text(context.date, style: .time)
-                Label(speedText ?? "—", systemImage: "arrow.down")
-                    .accessibilityLabel("视频下载速度 \(speedText ?? "暂无数据")")
                 HStack(spacing: 4 * scale) {
                     Image(systemName: batteryState == .charging ? "battery.100percent.bolt" : batterySymbol)
                     Text(batteryLevel >= 0 ? "\(Int((batteryLevel * 100).rounded()))%" : "—")
                 }
                 .accessibilityLabel("电量 \(batteryLevel >= 0 ? String(Int((batteryLevel * 100).rounded())) + "%" : "未知")")
+                Text(context.date, style: .time)
+                Label(speedText ?? "—", systemImage: "arrow.down")
+                    .accessibilityLabel("视频下载速度 \(speedText ?? "暂无数据")")
             }
             .font(.system(size: 12 * scale, weight: .medium, design: .monospaced))
             .foregroundStyle(.white)
@@ -104,21 +106,21 @@ struct KSPlayerEpisodesDrawer: View {
     @AppStorage("player_episode_cover_scale") private var storedEpisodeCoverScale = 1.25
     @State private var showsCoverSizePopover = false
 
-    private var episodeCoverScale: Double {
+    private func episodeCoverScale(range: ClosedRange<Double>) -> Double {
         KSPlayerControlSizing.normalized(
             storedEpisodeCoverScale,
-            range: KSPlayerControlSizing.episodeCoverScaleRange,
+            range: range,
             fallback: 1.25
         )
     }
 
-    private var episodeCoverScaleBinding: Binding<Double> {
+    private func episodeCoverScaleBinding(range: ClosedRange<Double>) -> Binding<Double> {
         Binding(
-            get: { episodeCoverScale },
+            get: { episodeCoverScale(range: range) },
             set: {
                 storedEpisodeCoverScale = KSPlayerControlSizing.normalized(
                     $0,
-                    range: KSPlayerControlSizing.episodeCoverScaleRange,
+                    range: range,
                     fallback: 1.25
                 )
             }
@@ -127,6 +129,14 @@ struct KSPlayerEpisodesDrawer: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let drawerWidth = min(370, proxy.size.width * 0.82)
+            let controlScale = min(self.controlScale, max(0.75, (drawerWidth - 24) / 180))
+            let coverHeight = proxy.size.height - proxy.safeAreaInsets.bottom
+                - max(0, proxy.safeAreaInsets.top - 12 * controlScale)
+            let coverRange = KSPlayerControlSizing.episodeCoverScaleRange(
+                width: Double(drawerWidth), height: Double(coverHeight), controlScale: Double(controlScale)
+            )
+            let coverScale = episodeCoverScale(range: coverRange)
             ZStack(alignment: .trailing) {
                 Color.black.opacity(0.22)
                     .contentShape(Rectangle())
@@ -149,11 +159,11 @@ struct KSPlayerEpisodesDrawer: View {
                                 HStack {
                                     Text("选集封面大小")
                                     Spacer()
-                                    Text("\(Int((episodeCoverScale * 100).rounded()))%")
+                                    Text("\(Int((coverScale * 100).rounded()))%")
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                 }
-                                Slider(value: episodeCoverScaleBinding, in: KSPlayerControlSizing.episodeCoverScaleRange, step: 0.05)
+                                Slider(value: episodeCoverScaleBinding(range: coverRange), in: coverRange, step: 0.05)
                                     .accessibilityLabel("选集封面大小")
                                 HStack {
                                     Text("较小").font(.caption2).foregroundStyle(.secondary)
@@ -173,7 +183,7 @@ struct KSPlayerEpisodesDrawer: View {
                         ScrollView {
                             LazyVStack(spacing: 8) {
                                 ForEach(videos) { video in
-                                    episodeRow(video)
+                                    episodeRow(video, coverScale: coverScale, controlScale: controlScale)
                                         .id(video.videoCode)
                                 }
                             }
@@ -183,7 +193,7 @@ struct KSPlayerEpisodesDrawer: View {
                     }
                 }
                 .padding(.bottom, proxy.safeAreaInsets.bottom)
-                .frame(width: min(370, proxy.size.width * 0.82), height: proxy.size.height)
+                .frame(width: drawerWidth, height: proxy.size.height)
                 .background(.black.opacity(0.82))
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
@@ -192,10 +202,10 @@ struct KSPlayerEpisodesDrawer: View {
         }
     }
 
-    private func episodeRow(_ video: VideoRelatedRow) -> some View {
+    private func episodeRow(_ video: VideoRelatedRow, coverScale: Double, controlScale: CGFloat) -> some View {
         let selected = video.videoCode == currentVideoCode
-        let coverWidth = CGFloat(100 * episodeCoverScale)
-        let coverHeight = CGFloat(60 * episodeCoverScale)
+        let coverWidth = CGFloat(100 * coverScale)
+        let coverHeight = CGFloat(60 * coverScale)
         return Button {
             if selected { onDismiss() } else { onSelect(video.videoCode) }
         } label: {

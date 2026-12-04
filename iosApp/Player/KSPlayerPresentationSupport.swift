@@ -74,14 +74,107 @@ struct KSPlayerProgressSavePolicy {
     }
 }
 
+struct KSPlayerControlLayout {
+    let componentScale: Double
+    let transportScale: Double
+    let componentScaleRange: ClosedRange<Double>
+}
+
+/// Geometry only, never playback state. Settings use the most recent player
+/// viewport so their upper bound matches the surface the user was adjusting.
+struct KSPlayerControlViewport: Codable, Equatable {
+    let width: Double
+    let height: Double
+    let isFullscreen: Bool
+    let hasQuality: Bool
+    let hasEpisodes: Bool
+
+    var encoded: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(self) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    static func decode(_ value: String) -> Self? {
+        guard let data = value.data(using: .utf8),
+              let viewport = try? JSONDecoder().decode(Self.self, from: data),
+              viewport.width.isFinite, viewport.height.isFinite,
+              viewport.width > 0, viewport.height > 0 else { return nil }
+        return viewport
+    }
+
+    func layout(component: Double, transport: Double, showsSkipButtons: Bool, lockPosition: KSPlayerLockPosition) -> KSPlayerControlLayout {
+        let compact = width < 520
+        func chromeHeight(_ scale: Double) -> Double {
+            let target = max(44, 44 * scale)
+            let header = target + (compact && !isFullscreen ? 18 * scale : 0) + (isFullscreen ? 20 * scale + 2 : 0)
+            return header + target + 35 * scale
+        }
+        func centerWidth(_ scale: Double) -> Double {
+            showsSkipButtons
+                ? max(44, 56 * scale) + 2 * max(44, 44 * scale) + (isFullscreen ? 72 : 48) * scale
+                : max(44, 56 * scale)
+        }
+        func lockReserve(_ scale: Double) -> Double {
+            lockPosition == .bottomLeft ? 0 : 2 * (max(44, 44 * scale) + 8)
+        }
+        func transportFits(_ scale: Double) -> Bool {
+            return centerWidth(scale) + lockReserve(0.75) <= width
+                && chromeHeight(0.75) + max(44, 56 * scale) + 12 <= height
+        }
+        let transportLimit = KSPlayerControlSizing.maximumScale(upTo: 3, fits: transportFits)
+        let fittedTransport = min(KSPlayerControlSizing.normalized(transport, range: KSPlayerControlSizing.transportScaleRange), transportLimit)
+        func componentsFit(_ scale: Double) -> Bool {
+            let target = max(44, 44 * scale)
+            let lockWidth = lockPosition == .bottomLeft ? target : 0
+            let menus = (hasQuality ? 144.0 : 72.0) * scale
+            let icons = (hasEpisodes ? 2.0 : 1.0) * target
+            let gaps = (2 + (hasQuality ? 1.0 : 0) + (hasEpisodes ? 1.0 : 0)) * 10 * scale
+            let rowWidth = lockWidth + menus + icons + gaps
+            let headerWidth = max(4 * target + 32, compact ? 0 : (isFullscreen ? 480 : 388) * scale)
+            return max(rowWidth, headerWidth) <= width
+                && centerWidth(fittedTransport) + lockReserve(scale) <= width
+                && chromeHeight(scale) + max(44, 56 * fittedTransport) + 12 <= height
+        }
+        let maximum = KSPlayerControlSizing.maximumScale(upTo: max(0.75, width / 44), fits: componentsFit)
+        let upperBound = max(0.75, floor((maximum + 0.00000001) * 20) / 20)
+        let range = 0.75...upperBound
+        return KSPlayerControlLayout(
+            componentScale: KSPlayerControlSizing.normalized(component, range: range),
+            transportScale: fittedTransport,
+            componentScaleRange: range
+        )
+    }
+}
+
 enum KSPlayerControlSizing {
-    static let componentScaleRange: ClosedRange<Double> = 0.75...1.5
-    static let transportScaleRange: ClosedRange<Double> = 0.75...1.5
-    static let episodeCoverScaleRange: ClosedRange<Double> = 0.8...1.6
+    static let transportScaleRange: ClosedRange<Double> = 0.75...3
+    static let storedComponentScaleRange: ClosedRange<Double> = 0.75...Double.greatestFiniteMagnitude
 
     static func normalized(_ value: Double, range: ClosedRange<Double>, fallback: Double = 1) -> Double {
-        guard value.isFinite else { return min(max(fallback, range.lowerBound), range.upperBound) }
-        return min(max(value, range.lowerBound), range.upperBound)
+        let candidate = value.isFinite ? value : (fallback.isFinite ? fallback : 1)
+        return min(max(candidate, range.lowerBound), range.upperBound)
+    }
+
+    static func maximumScale(upTo upper: Double, fits: (Double) -> Bool) -> Double {
+        var lower = 0.75
+        var upper = max(lower, upper.isFinite ? upper : lower)
+        if fits(upper) { return upper }
+        for _ in 0..<40 {
+            let middle = (lower + upper) / 2
+            if fits(middle) { lower = middle } else { upper = middle }
+        }
+        return lower
+    }
+
+    static func episodeCoverScaleRange(width: Double, height: Double, controlScale: Double) -> ClosedRange<Double> {
+        let scale = normalized(controlScale, range: storedComponentScaleRange)
+        let textReserve = max(72, 72 * scale)
+        let maxWidth = max(80, width - 24 - 16 * scale - 10 - textReserve)
+        let maxHeight = max(48, height - max(44, 44 * scale) - 12 * scale - 24 - 16 * scale)
+        let maximum = min(maxWidth / 100, maxHeight / 60)
+        return 0.8...max(0.85, floor(maximum * 20) / 20)
     }
 }
 

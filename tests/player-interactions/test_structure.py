@@ -14,8 +14,9 @@ class PlayerInteractionContracts(unittest.TestCase):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         view = source("iosApp/Player/KSPlayerView.swift")
         self.assertIn("@Binding var isPlaybackLocked: Bool", controls)
-        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale)", controls)
-        self.assertIn("KSPlayerPositionedLockButton(position: lockPosition, isLocked: true, scale: controlScale)", view)
+        for fragment in ("KSPlayerPositionedLockButton(", "position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale", "horizontalInset: horizontalInset, bottomInset: bottomInset"):
+            self.assertIn(fragment, controls)
+        self.assertIn("position: lockPosition, isLocked: true, scale: CGFloat(layout.componentScale)", view)
         self.assertIn('Image(systemName: isPlaying ? "pause.fill" : "play.fill")', controls)
         self.assertIn(".allowsHitTesting(!isPlaybackLocked)", view)
         self.assertIn("if showsControls && !isPlaybackLocked && !showsEpisodes", view)
@@ -59,8 +60,9 @@ class PlayerInteractionContracts(unittest.TestCase):
                 self.assertIn(f'@AppStorage("{key}")', settings)
                 self.assertIn(f'@AppStorage("{key}")', view)
         overlay = view[view.index("private var controlsOverlay:"):view.index("private var controlScale:")]
-        self.assertIn("controlScale: controlScale", overlay)
-        self.assertIn("transportScale: transportScale", overlay)
+        self.assertIn("controlScale: CGFloat(layout.componentScale)", overlay)
+        self.assertIn("transportScale: CGFloat(layout.transportScale)", overlay)
+        self.assertIn(".task(id: viewport.encoded)", overlay)
         drawer = source("iosApp/Player/KSPlayerAuxiliaryControls.swift")
         self.assertIn('@AppStorage("player_episode_cover_scale")', drawer)
         self.assertIn("private var storedEpisodeCoverScale = 1.25", drawer)
@@ -69,8 +71,15 @@ class PlayerInteractionContracts(unittest.TestCase):
     def test_fullscreen_status_stays_left_aligned_and_menus_are_height_bounded(self):
         controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
         auxiliary = source("iosApp/Player/KSPlayerAuxiliaryControls.swift")
-        self.assertIn("if isFullscreen { KSPlayerFullscreenStatusBar", controls)
+        self.assertIn("if isFullscreen {\n                            fullscreenInfoRow", controls)
+        info_row = controls[controls.index("private func fullscreenInfoRow"):controls.index("@ViewBuilder\n    private func topBar")]
+        self.assertIn("KSPlayerFullscreenStatusBar", info_row)
+        self.assertIn("titleLabel", info_row)
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .center)", info_row)
+        for content in (controls, source("iosApp/Player/KSPlayerView.swift")):
+            self.assertIn("let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : 4", content)
         status = auxiliary[auxiliary.index("struct KSPlayerFullscreenStatusBar:"):auxiliary.index("struct KSPlayerEpisodesDrawer:")]
+        self.assertLess(status.index('Image(systemName: batteryState'), status.index('Text(context.date'))
         self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", status)
         self.assertIn("maxHeight: menuMaxHeight", controls)
         self.assertIn("220 * scale, maxHeight", controls)

@@ -43,6 +43,7 @@ struct SettingsView: View {
     @AppStorage("player_shows_skip_buttons") private var showsSkipButtons = true
     @AppStorage("player_control_scale") private var playerControlScale = 1.0
     @AppStorage("player_transport_control_scale") private var playerTransportControlScale = 1.0
+    @AppStorage("player_control_viewport") private var storedControlViewport = ""
     @State private var doubleTapSeeking: Bool
     @State private var doubleTapSeekSeconds: Int
     @State private var reverseDoubleTapSeeking: Bool
@@ -188,6 +189,23 @@ struct SettingsView: View {
 
     // MARK: - Sections
 
+    private var componentScaleRange: ClosedRange<Double> {
+        let bounds = UIScreen.main.bounds
+        let viewport = KSPlayerControlViewport.decode(storedControlViewport) ?? KSPlayerControlViewport(
+            width: Double(max(1, bounds.width - 32)),
+            height: Double(max(1, bounds.height - 19)),
+            isFullscreen: true,
+            hasQuality: true,
+            hasEpisodes: true
+        )
+        return viewport.layout(
+            component: playerControlScale,
+            transport: playerTransportControlScale,
+            showsSkipButtons: showsSkipButtons,
+            lockPosition: KSPlayerLockPosition(rawValue: playerLockPosition) ?? .bottomLeft
+        ).componentScaleRange
+    }
+
     private func normalizedPlayerScale(_ stored: Binding<Double>, range: ClosedRange<Double>) -> Binding<Double> {
         Binding(
             get: { KSPlayerControlSizing.normalized(stored.wrappedValue, range: range) },
@@ -295,11 +313,11 @@ struct SettingsView: View {
                 HStack {
                     Text("其他播放器组件大小")
                     Spacer()
-                    Text("\(Int((KSPlayerControlSizing.normalized(playerControlScale, range: KSPlayerControlSizing.componentScaleRange) * 100).rounded()))%")
+                    Text("\(Int((KSPlayerControlSizing.normalized(playerControlScale, range: componentScaleRange) * 100).rounded()))%")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                Slider(value: normalizedPlayerScale($playerControlScale, range: KSPlayerControlSizing.componentScaleRange), in: KSPlayerControlSizing.componentScaleRange, step: 0.05)
+                Slider(value: normalizedPlayerScale($playerControlScale, range: componentScaleRange), in: componentScaleRange, step: 0.05)
                     .accessibilityLabel("其他播放器组件大小")
                 HStack {
                     Text("较小").font(.caption2).foregroundStyle(.secondary)
@@ -324,6 +342,10 @@ struct SettingsView: View {
                     Text("较大").font(.caption2).foregroundStyle(.secondary)
                 }
             }
+
+            Text("常规组件上限按最近播放器的可用空间计算；中央播放／快进快退最高 300%，空间不足时自动适配，保留所选大小。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             Toggle("双击快进快退", isOn: $doubleTapSeeking)
                 .onValueChange(of: doubleTapSeeking) { newValue in
