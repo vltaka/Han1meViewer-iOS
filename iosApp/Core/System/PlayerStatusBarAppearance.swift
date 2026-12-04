@@ -35,24 +35,34 @@ struct AppContentAppearanceScope: ViewModifier {
 
 private struct PlayerStatusBarAppearance: ViewModifier {
     let isFullscreen: Bool
-    @Environment(\.appContentColorScheme) private var appColorScheme
-    @Environment(\.colorScheme) private var inheritedColorScheme
 
     func body(content: Content) -> some View {
         GeometryReader { safeArea in
             content
-                .environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)
                 .environment(\.playerStatusBarInset, isFullscreen ? 0 : safeArea.safeAreaInsets.top)
                 // Extend the actual page, not a colored status-bar overlay.
                 // Read the inset above this modifier so controls can still avoid it.
                 .ignoresSafeArea(.container, edges: isFullscreen ? .all : .top)
+                .modifier(LegacyPlayerStatusBarAppearance())
+        }
+    }
+}
+
+/// Keep the UIKit override and its compensating SwiftUI theme together.
+/// Modern systems must inherit both appearances without either legacy override.
+private struct LegacyPlayerStatusBarAppearance: ViewModifier {
+    @Environment(\.appContentColorScheme) private var appColorScheme
+    @Environment(\.colorScheme) private var inheritedColorScheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content
+                .environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)
                 .background {
-                    // iOS 26 adapts the default status bar to the content below it.
-                    // Do not give its UIKit owner a conflicting dark appearance
-                    // while the visible SwiftUI page can still be light.
-                    if #unavailable(iOS 26.0) {
-                        LegacyPlayerStatusBarStyleBridge()
-                    }
+                    LegacyPlayerStatusBarStyleBridge()
                 }
         }
     }

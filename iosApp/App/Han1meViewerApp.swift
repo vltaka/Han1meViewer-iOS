@@ -5,6 +5,7 @@ import Han1meShared
 @main
 struct Han1meViewerApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage(AppAppearance.storageKey) private var appAppearance = AppAppearance.system
     private let sharedEnvironment = SharedAppEnvironment(
         driverFactory: DatabaseDriverFactory(),
         preferencesStorage: IosPreferencesStorage(),
@@ -91,6 +92,7 @@ struct Han1meViewerApp: App {
                     )
                 )
                 .modifier(AppContentAppearanceScope())
+                .preferredColorScheme(appAppearance.colorScheme)
         }
     }
 

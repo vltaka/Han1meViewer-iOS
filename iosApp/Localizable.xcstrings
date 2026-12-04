@@ -1,6 +1,34 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "外观": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Appearance"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "外观"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "外觀"}}
+      }
+    },
+    "跟随系统": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "System"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "跟随系统"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "跟隨系統"}}
+      }
+    },
+    "浅色": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Light"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "浅色"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "淺色"}}
+      }
+    },
+    "深色": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Dark"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "深色"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "深色"}}
+      }
+    },
     "当前 %lld pt": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Current %lld pt"}},

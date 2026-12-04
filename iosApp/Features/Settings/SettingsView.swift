@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var cacheSizeText = String(localized: "计算中…")
     @State private var crashReportSummary = CrashReporter.latestReportSummary()
     @AppStorage(AppLogger.enabledKey) private var diagnosticLoggingEnabled = true
+    @AppStorage(AppAppearance.storageKey) private var appAppearance = AppAppearance.system
     @State private var logSizeText = "—"
     @State private var isPreparingLogExport = false
     @State private var logExportItem: LogExportItem?
@@ -395,6 +396,13 @@ struct SettingsView: View {
     @ViewBuilder
     private var uiSection: some View {
         Section("界面") {
+            Picker("外观", selection: $appAppearance) {
+                ForEach(AppAppearance.allCases) { appearance in
+                    Text(appearance.title).tag(appearance)
+                }
+            }
+            .pickerStyle(.menu)
+
             Toggle("显示已看标记", isOn: $showPlayedIndicator)
                 .onValueChange(of: showPlayedIndicator) { newValue in
                     environment.preferences().showPlayedIndicator.set(value: newValue)

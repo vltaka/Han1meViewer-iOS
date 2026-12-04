@@ -94,8 +94,15 @@ class PlayerInteractionContracts(unittest.TestCase):
         app = source("iosApp/App/Han1meViewerApp.swift")
         self.assertIn(".modifier(AppContentAppearanceScope())", app)
         self.assertIn(r".environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)", appearance)
-        # Modern status-bar contrast must not inherit the legacy dark override.
-        self.assertIn("if #unavailable(iOS 26.0) {\n                        LegacyPlayerStatusBarStyleBridge()\n                    }", appearance)
+        # The compensating SwiftUI theme belongs to the same legacy branch as
+        # the UIKit dark override. Modern pages must inherit their native theme.
+        legacy = appearance[appearance.index("private struct LegacyPlayerStatusBarAppearance:"):appearance.index("private struct LegacyPlayerStatusBarStyleBridge:")]
+        self.assertIn("if #available(iOS 26.0, *) {\n            content\n        } else {", legacy)
+        self.assertIn(r".environment(\.colorScheme, appColorScheme ?? inheritedColorScheme)", legacy)
+        self.assertIn("LegacyPlayerStatusBarStyleBridge()", legacy)
+        modern = appearance[appearance.index("private struct PlayerStatusBarAppearance:"):appearance.index("private struct LegacyPlayerStatusBarAppearance:")]
+        self.assertNotIn(r".environment(\.colorScheme,", modern)
+        self.assertIn(".modifier(LegacyPlayerStatusBarAppearance())", modern)
         self.assertEqual(appearance.count("LegacyPlayerStatusBarStyleBridge()"), 1)
         self.assertIn("page.overrideUserInterfaceStyle = .dark", appearance)
         self.assertIn("page.overrideUserInterfaceStyle = originalStyle", appearance)
