@@ -79,6 +79,7 @@ class SharedAppEnvironment(
             homeRepository = homeRepository,
             onSessionCleared = ::clearCachedCurrentUserId,
             siteDomain = siteDomain,
+            onSessionChanged = ::clearCachedCurrentUserId,
         )
     }
 
@@ -92,6 +93,8 @@ class SharedAppEnvironment(
             sessionStore = sessionStore,
             onSessionCleared = ::clearCachedCurrentUserId,
             siteDomain = siteDomain,
+            userIdCacheToken = { currentUserIdCacheToken.load() },
+            onUserIdResolved = ::cacheCurrentUserId,
         )
     }
 
@@ -170,6 +173,15 @@ class SharedAppEnvironment(
         cachedCurrentUserId.store(null)
     }
 
+    private fun cacheCurrentUserId(userId: String?, token: Any?) {
+        val expectedToken = token ?: return
+        if (expectedToken === currentUserIdCacheToken.load() &&
+            (userId != null || !sessionStore.loadCookies().hasConfirmedLogin(siteDomain))
+        ) {
+            cachedCurrentUserId.store(CachedCurrentUserId(userId, expectedToken))
+        }
+    }
+
     private suspend fun resolveCurrentUserId(): String? {
         cachedCurrentUserId.load()?.let { cache ->
             if (cache.token === currentUserIdCacheToken.load()) {
@@ -183,14 +195,18 @@ class SharedAppEnvironment(
                     return@withLock cache.userId
                 }
             }
-            homeRepository.getHomePage().userId?.takeIf { token === currentUserIdCacheToken.load() }?.also { userId ->
+            val homePage = homeRepository.getHomePage()
+            if (token !== currentUserIdCacheToken.load()) return@withLock null
+            val userId = homePage.userId
+            if (userId != null || !sessionStore.loadCookies().hasConfirmedLogin(siteDomain)) {
                 cachedCurrentUserId.store(CachedCurrentUserId(userId, token))
             }
+            userId
         }
     }
 
     private data class CachedCurrentUserId(
-        val userId: String,
+        val userId: String?,
         val token: Any,
     )
 }

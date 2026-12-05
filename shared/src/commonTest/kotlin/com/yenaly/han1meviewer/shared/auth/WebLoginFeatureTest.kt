@@ -17,7 +17,12 @@ class WebLoginFeatureTest {
     @Test
     fun importsCookieHeaderIntoSessionStore() = runTest {
         val store = MemorySessionStore()
-        val feature = WebLoginFeature(store, FakeHomeRepository.loggedIn())
+        var cacheInvalidations = 0
+        val feature = WebLoginFeature(
+            store,
+            FakeHomeRepository.loggedIn(),
+            onSessionChanged = { cacheInvalidations += 1 },
+        )
 
         val snapshot = feature.importCookieHeader(
             cookieHeader = "XSRF-TOKEN=token; hanime1_session=session-value; cf_clearance=clearance",
@@ -26,6 +31,7 @@ class WebLoginFeatureTest {
 
         val cookies = store.loadCookies()
         assertEquals(true, snapshot.isLoggedIn)
+        assertEquals(2, cacheInvalidations)
         assertEquals(3, cookies.size)
         assertTrue(cookies.any { it.name == "hanime1_session" && it.value == "session-value" })
     }

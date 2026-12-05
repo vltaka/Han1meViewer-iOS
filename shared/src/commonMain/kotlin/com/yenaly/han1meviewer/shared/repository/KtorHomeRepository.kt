@@ -40,8 +40,11 @@ class KtorHomeRepository(
         val isAlreadyLogin = cookieBridge.hasConfirmedLogin()
         val body = response.bodyAsText()
         val home = withContext(Dispatchers.Default) { parser.parseHome(body, isAlreadyLogin) }
-        return fillTrailerSection(home)
+        return home
     }
+
+    override suspend fun loadOptionalHomeSections(homePage: HomePage): HomePage =
+        fillTrailerSection(homePage)
 
     private suspend fun fillTrailerSection(home: HomePage): HomePage {
         // Some current home layouts expose trailers only as a navigation

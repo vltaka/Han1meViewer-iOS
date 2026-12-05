@@ -76,6 +76,7 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     }
 
     func cancelLoading() {
+        requestGeneration += 1
         loadTask?.cancel()
         loadMoreTask?.cancel()
         switch state {

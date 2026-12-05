@@ -174,24 +174,26 @@ struct KSPlayerControlViewport: Codable, Equatable {
         )
         func componentsFit(_ scale: Double) -> Bool {
             let target = max(44, 44 * scale)
-            let lockWidth = lockPosition == .bottomLeft ? target : 0
-            let menus = (hasQuality ? 144.0 : 72.0) * scale
-            let icons = (hasEpisodes ? 2.0 : 1.0) * target
-            let gaps = (2 + (hasQuality ? 1.0 : 0) + (hasEpisodes ? 1.0 : 0)) * 10 * scale
-            let rowWidth = lockWidth + menus + icons + gaps
-            let headerWidth = max(4 * target + 32, compact ? 0 : (isFullscreen ? 480 : 388) * scale)
             let needsBottomTransport = transportPosition == .bottom
-            let transportHorizontalReserve = needsBottomTransport ? 2 * (max(44, 44 * scale) + 8) : 0
-            let transportFitsWidth = !needsBottomTransport
-                || transportRowWidth(scale) + transportHorizontalReserve <= width
+            let useCompactOptions = needsBottomTransport && width < 560
+            let lockWidth = lockPosition == .bottomLeft ? target : 0
+            let auxiliaryCount = useCompactOptions ? 1 : (1 + (hasQuality ? 1 : 0) + (hasEpisodes ? 1 : 0))
+            let menus = (useCompactOptions ? 72.0 : (hasQuality ? 144.0 : 72.0)) * scale
+            let icons = (needsBottomTransport
+                ? (useCompactOptions || !hasEpisodes ? 1.0 : 2.0)
+                : (hasEpisodes ? 2.0 : 1.0)) * target
+            let gaps = needsBottomTransport
+                ? (Double(3 + auxiliaryCount) * 6 + 4) * scale
+                : (2 + (hasQuality ? 1.0 : 0) + (hasEpisodes ? 1.0 : 0)) * 10 * scale
+            let rowWidth = lockWidth + menus + icons + gaps
+                + (needsBottomTransport ? transportRowWidth(scale) : 0)
+            let headerWidth = max(4 * target + 32, compact ? 0 : (isFullscreen ? 480 : 388) * scale)
             let centerFits = needsBottomTransport
                 || centerWidth(fittedTransport) + lockReserve(scale) <= width
-            let transportHeight = needsBottomTransport ? max(44, 56 * scale) + 8 * scale : 0
+            let centerHeight = needsBottomTransport ? 0 : max(44, 56 * fittedTransport)
             return max(rowWidth, headerWidth) <= width
-                && transportFitsWidth
                 && centerFits
-                && chromeHeight(scale) + transportHeight
-                    + (needsBottomTransport ? 0 : max(44, 56 * fittedTransport)) + 12 <= height
+                && chromeHeight(scale) + centerHeight + 12 <= height
         }
         let maximum = KSPlayerControlSizing.maximumScale(upTo: max(0.75, width / 44), fits: componentsFit)
         let upperBound = max(0.75, floor((maximum + 0.00000001) * 20) / 20)

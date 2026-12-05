@@ -42,11 +42,17 @@ class KtorHomeRepositoryTest {
         // dispatcher; runTest could otherwise skip five seconds while parsing.
         val home = withContext(Dispatchers.Default) { repository.getHomePage() }
 
-        assertEquals(listOf("/", "/search"), paths, "Expected the homepage followed by its trailer endpoint")
+        assertEquals(listOf("/"), paths, "Primary home content should not wait for the optional trailer request")
         assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
+        assertTrue(home.sections.single { it.key == "newAnimeTrailer" }.items.isEmpty())
+
+        val enrichedHome = withContext(Dispatchers.Default) {
+            repository.loadOptionalHomeSections(home)
+        }
+        assertEquals(listOf("/", "/search"), paths)
         val trailer = assertNotNull(
-            home.sections.singleOrNull { it.key == "newAnimeTrailer" },
-            "Expected exactly one trailer section; section keys: ${home.sections.map { it.key }}",
+            enrichedHome.sections.singleOrNull { it.key == "newAnimeTrailer" },
+            "Expected exactly one trailer section; section keys: ${enrichedHome.sections.map { it.key }}",
         )
         assertEquals(
             listOf("7777"), trailer.items.map { it.videoCode },
@@ -71,10 +77,16 @@ class KtorHomeRepositoryTest {
         // The optional timeout must use real time, like the parser's Default
         // dispatcher; runTest could otherwise skip five seconds while parsing.
         val home = withContext(Dispatchers.Default) { repository.getHomePage() }
+        assertEquals(listOf("/"), paths, "The primary feed should return before optional trailer work")
+        assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
+
+        val enrichedHome = withContext(Dispatchers.Default) {
+            repository.loadOptionalHomeSections(home)
+        }
 
         assertEquals(listOf("/", "/search"), paths, "The optional trailer request must actually run and fail")
-        assertEquals("123", home.sections.single { it.key == "cosplay" }.items.single().videoCode)
-        assertTrue(home.sections.single { it.key == "newAnimeTrailer" }.items.isEmpty())
+        assertEquals("123", enrichedHome.sections.single { it.key == "cosplay" }.items.single().videoCode)
+        assertTrue(enrichedHome.sections.single { it.key == "newAnimeTrailer" }.items.isEmpty())
     }
 
     private fun homeWithTrailerNavigation() = """

@@ -57,6 +57,19 @@ final class HomeViewModel: ObservableObject {
             }
             guard !Task.isCancelled, generation == loadGeneration else { return }
             state = .loaded(HomeScreenSnapshot(snapshot))
+
+            // Optional rails (currently the trailer search request) should not
+            // hold the primary feed behind a second network round trip.
+            do {
+                guard let enrichedSnapshot = try await homeFeature.loadOptionalHomeSections(),
+                      !Task.isCancelled,
+                      generation == loadGeneration else { return }
+                state = .loaded(HomeScreenSnapshot(enrichedSnapshot))
+            } catch is CancellationError {
+                return
+            } catch {
+                // The main feed is already visible; optional rails may fail silently.
+            }
         } catch is CancellationError {
             return
         } catch {

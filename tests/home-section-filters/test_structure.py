@@ -74,6 +74,23 @@ class HomeSectionFilterStructureTests(unittest.TestCase):
         self.assertIn('currentPage = existingSnapshot.page', self.pagination)
         self.assertIn('hasNextPage = existingSnapshot.hasNext', self.pagination)
 
+    def test_home_feed_renders_before_optional_rails_load(self):
+        home = (ROOT / 'iosApp/Features/Home/HomeViewModel.swift').read_text()
+        primary = home.index('state = .loaded(HomeScreenSnapshot(snapshot))')
+        optional = home.index('homeFeature.loadOptionalHomeSections()')
+        self.assertLess(primary, optional)
+        self.assertIn('optional rails may fail silently', home)
+
+    def test_cancelling_a_paginated_request_invalidates_its_generation(self):
+        cancel = self.pagination[
+            self.pagination.index('func cancelLoading()'):self.pagination.index('func resetPaginationToIdle()')
+        ]
+        self.assertIn('requestGeneration += 1', cancel)
+        self.assertIn('if hideTabBarWhenShown { viewModel.cancelLoading() }',
+                      (ROOT / 'iosApp/Features/Playlists/UserVideoListView.swift').read_text())
+        self.assertIn('if hideTabBarWhenShown { viewModel.cancelLoading() }',
+                      (ROOT / 'iosApp/Features/History/OnlineWatchHistoryView.swift').read_text())
+
     def test_website_more_link_is_forwarded_without_guessing_defaults(self):
         self.assertIn('SearchFilterState.websiteLink(moreURL, catalog: catalog)', self.model)
         options = (SEARCH / 'SearchFilterOptions.swift').read_text()

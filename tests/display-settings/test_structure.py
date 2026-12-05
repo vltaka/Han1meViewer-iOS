@@ -274,6 +274,24 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn("nav.presentedViewController == nil", action)
         self.assertLess(action.index("popToRootViewController"), action.index("onRootSelection?()"))
 
+    def test_five_tab_roots_omit_repeated_titles_and_large_title_space(self):
+        home = source("Features/Home/HomeView.swift")
+        following = source("Features/Following/FollowingView.swift")
+        favorites = source("Features/Playlists/UserVideoListView.swift")
+        history = source("Features/History/OnlineWatchHistoryView.swift")
+        mine = source("Features/Account/MineView.swift")
+        self.assertNotIn("largeHomeTitle", home)
+        self.assertNotIn("inlineHomeTitle", home)
+        self.assertNotIn('Text("首页")', home)
+        self.assertIn('.navigationTitle("")', following)
+        self.assertIn('.navigationTitle("")', mine)
+        self.assertIn('.navigationTitle(hideTabBarWhenShown ? title : "")', favorites)
+        self.assertIn('.navigationTitle(hideTabBarWhenShown ? "在线历史" : "")', history)
+        self.assertIn('.navigationBarTitleDisplayMode(hideTabBarWhenShown ? .large : .inline)', favorites)
+        self.assertIn('.navigationBarTitleDisplayMode(hideTabBarWhenShown ? .large : .inline)', history)
+        self.assertIn('.padding(.top, hideTabBarWhenShown ? 8 : 0)', history)
+        self.assertIn('hideTabBarWhenShown: false', source("App/Han1meViewerApp.swift"))
+
     def test_shared_cover_frame_is_controlled_by_selected_ratio(self):
         cover = source("Core/UI/VideoCardStyle.swift")
         self.assertIn("GeometryReader { geometry in", cover)

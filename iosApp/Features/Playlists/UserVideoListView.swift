@@ -72,11 +72,14 @@ struct UserVideoListView: View {
                     displaySettings(containerWidth: container.size.width)
                 }
         }
-        .navigationTitle(title)
+        .navigationTitle(hideTabBarWhenShown ? title : "")
+        .navigationBarTitleDisplayMode(hideTabBarWhenShown ? .large : .inline)
         .hidesTabBarOnAppear(hideTabBarWhenShown)
         .refreshable { await viewModel.refresh() }
         .task { viewModel.loadIfNeeded() }
-        .onDisappear { viewModel.cancelLoading() }
+        .onDisappear {
+            if hideTabBarWhenShown { viewModel.cancelLoading() }
+        }
         .alert("操作失败", isPresented: actionErrorBinding) {
             Button("好", role: .cancel) { viewModel.actionErrorMessage = nil }
         } message: {

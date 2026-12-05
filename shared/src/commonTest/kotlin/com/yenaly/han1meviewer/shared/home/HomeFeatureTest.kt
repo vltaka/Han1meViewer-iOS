@@ -8,6 +8,7 @@ import com.yenaly.han1meviewer.shared.model.HomeSection
 import com.yenaly.han1meviewer.shared.model.HanimeInfo
 import com.yenaly.han1meviewer.shared.repository.HomeRepository
 import com.yenaly.han1meviewer.shared.session.MemorySessionStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,6 +28,62 @@ class HomeFeatureTest {
         assertEquals(1, snapshot.sectionCount)
         assertEquals("cosplay", snapshot.homeSectionAt(0)?.key)
         assertEquals(moreUrl, snapshot.homeSectionAt(0)?.moreUrl)
+    }
+
+    @Test
+    fun primaryFeedResolvesCurrentUserBeforeOptionalRailsLoad() = runTest {
+        val baseHome = homePage(userId = "42", username = "Alice")
+        val enrichedHome = baseHome.copy(sections = listOf(
+            HomeSection("newAnimeTrailer", "newAnimeTrailer", listOf(HanimeInfo("Trailer", "777", null, null))),
+        ))
+        val repository = FakeHomeRepository(baseHome, enrichedHome)
+        val expectedToken = Any()
+        var resolvedUserId: String? = null
+        var resolvedToken: Any? = null
+        val feature = HomeFeature(
+            repository = repository,
+            userIdCacheToken = { expectedToken },
+            onUserIdResolved = { userId, token ->
+                resolvedUserId = userId
+                resolvedToken = token
+            },
+        )
+
+        val primarySnapshot = feature.loadHome()
+        assertEquals("Alice", primarySnapshot.username)
+        assertEquals(0, repository.optionalLoadCount)
+        assertEquals("42", resolvedUserId)
+        assertTrue(resolvedToken === expectedToken)
+
+        val enrichedSnapshot = feature.loadOptionalHomeSections()
+        assertEquals(1, repository.optionalLoadCount)
+        assertEquals("newAnimeTrailer", enrichedSnapshot?.homeSectionAt(0)?.key)
+    }
+
+    @Test
+    fun dropsHomeResponseWhenSessionChangesDuringLoad() = runTest {
+        var token: Any = Any()
+        val repository = object : HomeRepository {
+            override suspend fun getHomePage(): HomePage {
+                token = Any()
+                return homePage(userId = "old-user", username = "Old User")
+            }
+        }
+        val feature = HomeFeature(repository = repository, userIdCacheToken = { token })
+
+        assertFailsWith<CancellationException> { feature.loadHome() }
+    }
+
+    @Test
+    fun skipsOptionalRailsAfterSessionChanges() = runTest {
+        var token: Any = Any()
+        val repository = FakeHomeRepository(homePage(userId = "42", username = "Alice"))
+        val feature = HomeFeature(repository = repository, userIdCacheToken = { token })
+        feature.loadHome()
+        token = Any()
+
+        assertEquals(null, feature.loadOptionalHomeSections())
+        assertEquals(0, repository.optionalLoadCount)
     }
 
     @Test
@@ -77,8 +134,17 @@ class HomeFeatureTest {
 
     private class FakeHomeRepository(
         private val homePage: HomePage,
+        private val optionalHomePage: HomePage = homePage,
     ) : HomeRepository {
+        var optionalLoadCount = 0
+            private set
+
         override suspend fun getHomePage(): HomePage = homePage
+
+        override suspend fun loadOptionalHomeSections(homePage: HomePage): HomePage {
+            optionalLoadCount += 1
+            return optionalHomePage
+        }
     }
 
     private companion object {

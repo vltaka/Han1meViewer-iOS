@@ -68,13 +68,9 @@ struct KSPlayerControlsOverlay: View {
                     }
                     bottomControls(
                         availableWidth: proxy.size.width - 2 * horizontalInset,
-                        availableHeight: proxy.size.height - bottomInset - topInset
+                        availableHeight: proxy.size.height - bottomInset - topInset,
+                        includeTransportControls: transportPosition == .bottom
                     ).zIndex(2)
-                    if activePopupMenu == nil && transportPosition == .bottom {
-                        centerControls(scale: transportScale)
-                            .padding(.horizontal, max(44, 44 * controlScale) + 8)
-                            .padding(.top, 6)
-                    }
                 }
                 .padding(.horizontal, horizontalInset)
                 .padding(.top, topInset)
@@ -261,22 +257,36 @@ struct KSPlayerControlsOverlay: View {
         .zIndex(6)
     }
 
-    private func bottomControls(availableWidth: CGFloat, availableHeight: CGFloat) -> some View {
-        // A single viewport policy sizes the whole chrome and the lock, so the
-        // settings ceiling and the rendered controls cannot silently disagree.
+    private func bottomControls(
+        availableWidth: CGFloat,
+        availableHeight: CGFloat,
+        includeTransportControls: Bool
+    ) -> some View {
+        // The bottom transport controls share the existing action row. On
+        // narrow viewports, less-frequent actions move into one compact menu
+        // so the play/seek buttons remain visible without creating another row.
         let lockWidth: CGFloat = lockPosition == .bottomLeft ? max(44, 44 * controlScale) : 0
         let scale = controlScale
+        let useCompactOptions = includeTransportControls && availableWidth < 560
         let menuMaxHeight = max(44, availableHeight - max(44, 44 * scale) - 6 * scale)
         return VStack(spacing: 7 * scale) {
             progressRow(scale: scale)
-            HStack(spacing: 10 * scale) {
+            HStack(spacing: includeTransportControls ? 6 * scale : 10 * scale) {
                 Spacer(minLength: lockWidth)
-                playbackRateMenu(scale: scale, maxHeight: menuMaxHeight)
-                if playbackSources.count > 1 { qualityMenu(scale: scale, maxHeight: menuMaxHeight) }
-                if hasEpisodes {
-                    KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集", scale: scale) {
-                        dismissPopupMenu()
-                        onOpenEpisodes()
+                if includeTransportControls {
+                    centerControls(scale: transportScale)
+                    Spacer(minLength: 4 * scale)
+                }
+                if useCompactOptions {
+                    compactPlaybackOptionsMenu(scale: scale, maxHeight: menuMaxHeight)
+                } else {
+                    playbackRateMenu(scale: scale, maxHeight: menuMaxHeight)
+                    if playbackSources.count > 1 { qualityMenu(scale: scale, maxHeight: menuMaxHeight) }
+                    if hasEpisodes {
+                        KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集", scale: scale) {
+                            dismissPopupMenu()
+                            onOpenEpisodes()
+                        }
                     }
                 }
                 KSPlayerIconButton(
@@ -288,6 +298,45 @@ struct KSPlayerControlsOverlay: View {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen.toggle() }
                     onScheduleAutoHide()
                 }
+            }
+        }
+    }
+
+    private func compactPlaybackOptionsMenu(scale: CGFloat, maxHeight: CGFloat) -> some View {
+        var items = KSPlayerDisplayFormatter.playbackRates.map { rate in
+            KSPlayerPopupMenuItem(id: "rate:\(rate)", title: KSPlayerDisplayFormatter.rate(rate))
+        }
+        if playbackSources.count > 1 {
+            items += playbackSources.map { source in
+                KSPlayerPopupMenuItem(id: "source:\(source.id)", title: "画质 · \(source.label)")
+            }
+        }
+        if hasEpisodes {
+            items.append(KSPlayerPopupMenuItem(id: "episodes", title: "选集"))
+        }
+        return KSPlayerAnchoredMenuButton(
+            menuID: "playback-options",
+            title: "更多",
+            accessibilityLabel: "更多播放选项",
+            items: items,
+            selectedID: "rate:\(coordinator.playbackRate)",
+            activeMenu: $activePopupMenu,
+            scale: scale,
+            maxHeight: maxHeight,
+            onOpen: onCancelAutoHide,
+            onDismiss: onScheduleAutoHide
+        ) { selectedID in
+            if selectedID.hasPrefix("rate:"),
+               let rate = Float(String(selectedID.dropFirst("rate:".count))) {
+                coordinator.playbackRate = rate
+                savedPlaybackRate = rate
+            } else if selectedID.hasPrefix("source:") {
+                let sourceID = String(selectedID.dropFirst("source:".count))
+                if let source = playbackSources.first(where: { $0.id == sourceID }) {
+                    onSelectSource(source)
+                }
+            } else if selectedID == "episodes" {
+                onOpenEpisodes()
             }
         }
     }

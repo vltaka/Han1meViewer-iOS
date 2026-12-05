@@ -17,6 +17,9 @@ import com.yenaly.han1meviewer.shared.model.VideoComments
 
 interface HomeRepository {
     suspend fun getHomePage(): HomePage
+
+    /** Load optional rails after the primary home content has been rendered. */
+    suspend fun loadOptionalHomeSections(homePage: HomePage): HomePage = homePage
 }
 
 interface SearchRepository {

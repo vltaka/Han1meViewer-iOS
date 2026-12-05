@@ -35,13 +35,14 @@ struct OnlineWatchHistoryView: View {
                     displaySettings(containerWidth: container.size.width)
                 }
         }
-        .navigationTitle("在线历史")
+        .navigationTitle(hideTabBarWhenShown ? "在线历史" : "")
+        .navigationBarTitleDisplayMode(hideTabBarWhenShown ? .large : .inline)
         .hidesTabBarOnAppear(hideTabBarWhenShown)
         .task {
             viewModel.loadIfNeeded()
         }
         .onDisappear {
-            viewModel.cancelLoading()
+            if hideTabBarWhenShown { viewModel.cancelLoading() }
         }
         .alert("操作失败", isPresented: actionErrorBinding) {
             Button("好", role: .cancel) {
@@ -61,7 +62,7 @@ struct OnlineWatchHistoryView: View {
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, hideTabBarWhenShown ? 8 : 0)
             .padding(.bottom, 8)
             .background(Color(.systemGroupedBackground))
 

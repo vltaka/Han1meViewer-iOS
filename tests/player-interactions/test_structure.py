@@ -52,6 +52,20 @@ class PlayerInteractionContracts(unittest.TestCase):
         self.assertIn(".frame(width: max(44, 56 * scale), height: max(44, 56 * scale))\n                    .contentShape(Rectangle())", center)
         self.assertIn("onTogglePlayPause()", center)
 
+    def test_bottom_transport_controls_share_the_action_row(self):
+        controls = source("iosApp/Player/KSPlayerControlsOverlay.swift")
+        body = controls[controls.index("var body: some View"):controls.index("private func centerControls(")]
+        bottom = controls[controls.index("private func bottomControls("):controls.index("private func progressRow(")]
+        sizing = source("iosApp/Player/KSPlayerPresentationSupport.swift")
+        self.assertIn("includeTransportControls: transportPosition == .bottom", body)
+        self.assertNotIn("if activePopupMenu == nil && transportPosition == .bottom", body)
+        self.assertIn("centerControls(scale: transportScale)", bottom)
+        self.assertIn("compactPlaybackOptionsMenu(scale: scale", bottom)
+        self.assertIn('selectedID: "rate:\\(coordinator.playbackRate)"', controls)
+        self.assertIn("availableWidth < 560", bottom)
+        self.assertIn("needsBottomTransport ? transportRowWidth(scale) : 0", sizing)
+        self.assertIn("chromeHeight(scale) + centerHeight + 12 <= height", sizing)
+
     def test_size_preferences_reach_live_controls_and_remain_independent(self):
         settings = source("iosApp/Features/Settings/SettingsView.swift")
         view = source("iosApp/Player/KSPlayerView.swift")

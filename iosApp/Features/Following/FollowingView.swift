@@ -29,7 +29,8 @@ struct FollowingView: View {
             GeometryReader { container in
                 content(containerWidth: container.size.width)
                     .onPreferenceChange(ListCoverRowWidthPreferenceKey.self) { listRowContentWidth = $0 }
-                    .navigationTitle("关注")
+                    .navigationTitle("")
+                    .navigationBarTitleDisplayMode(.inline)
                     .logScreen("Following")
                     .refreshable {
                         await viewModel.refresh()

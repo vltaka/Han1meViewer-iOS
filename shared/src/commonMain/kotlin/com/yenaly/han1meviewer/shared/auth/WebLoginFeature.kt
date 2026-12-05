@@ -16,10 +16,12 @@ class WebLoginFeature(
     private val homeRepository: HomeRepository,
     private val onSessionCleared: () -> Unit = {},
     private val siteDomain: String = "hanime1.me",
+    private val onSessionChanged: () -> Unit = {},
 ) {
     @Throws(Exception::class)
     suspend fun importCookieHeader(cookieHeader: String, domain: String): AuthSnapshot {
         val cookies = parseCookieHeader(cookieHeader, domain)
+        onSessionChanged()
         sessionStore.saveCookies(cookies)
 
         val snapshot = try {
@@ -32,6 +34,7 @@ class WebLoginFeature(
         if (!snapshot.isLoggedIn) {
             throw DomainException(DomainError.Auth("Imported cookies did not produce a valid session."))
         }
+        onSessionChanged()
         return snapshot
     }
 
@@ -48,6 +51,7 @@ class WebLoginFeature(
     }
 
     private suspend fun importConfirmedLoginCookies(cookies: List<SessionCookie>): AuthSnapshot {
+        onSessionChanged()
         sessionStore.clearLoginCookies(siteDomain)
         sessionStore.saveCookies(cookies.filter { it.matchesDomain(siteDomain) })
         val snapshot = try {
@@ -66,6 +70,7 @@ class WebLoginFeature(
         sessionStore.saveCookies(
             listOf(LoginSessionMarker.cookie(siteDomain))
         )
+        onSessionChanged()
 
         return AuthSnapshot(
             isLoggedIn = true,

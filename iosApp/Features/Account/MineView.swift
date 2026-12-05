@@ -131,7 +131,8 @@ struct MineView: View {
                     }
                 }
             }
-            .navigationTitle("我的")
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .logScreen("Mine")
             .task {
                 viewModel.refreshLoginState()

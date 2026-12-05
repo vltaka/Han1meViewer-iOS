@@ -5,6 +5,7 @@ import com.yenaly.han1meviewer.shared.model.DomainError
 import com.yenaly.han1meviewer.shared.model.DomainException
 import com.yenaly.han1meviewer.shared.repository.HomeRepository
 import com.yenaly.han1meviewer.shared.session.SessionStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
 class HomeFeature(
@@ -12,18 +13,54 @@ class HomeFeature(
     private val sessionStore: SessionStore? = null,
     private val onSessionCleared: () -> Unit = {},
     private val siteDomain: String = "hanime1.me",
+    private val userIdCacheToken: () -> Any? = { null },
+    private val onUserIdResolved: (String?, Any?) -> Unit = { _, _ -> },
 ) {
+    private var latestHomePage: com.yenaly.han1meviewer.shared.model.HomePage? = null
+    private var latestHomeToken: Any? = null
+
     @Throws(Exception::class)
     suspend fun loadHome(): HomeFeedSnapshot {
+        val cacheToken = userIdCacheToken()
         val homePage = repository.getHomePage()
+        if (cacheToken !== userIdCacheToken()) {
+            latestHomePage = null
+            latestHomeToken = null
+            throw CancellationException("Session changed while loading home")
+        }
         if (sessionStore?.loadCookies()?.hasConfirmedLogin(siteDomain) == true &&
             homePage.userId.isNullOrBlank() &&
             homePage.username.isNullOrBlank()
         ) {
             sessionStore.clearLoginCookies(siteDomain)
             onSessionCleared()
+            latestHomePage = null
+            latestHomeToken = null
             throw DomainException(DomainError.Auth("Login session expired. Please sign in again."))
         }
+        latestHomePage = homePage
+        latestHomeToken = cacheToken
+        onUserIdResolved(homePage.userId, cacheToken)
+        return snapshot(homePage)
+    }
+
+    /** Fetch optional home rails only after the primary feed can already render. */
+    @Throws(Exception::class)
+    suspend fun loadOptionalHomeSections(): HomeFeedSnapshot? {
+        val homePage = latestHomePage ?: return null
+        val sessionToken = latestHomeToken
+        if (sessionToken !== userIdCacheToken()) {
+            latestHomePage = null
+            latestHomeToken = null
+            return null
+        }
+        val enrichedPage = repository.loadOptionalHomeSections(homePage)
+        if (latestHomePage !== homePage || sessionToken !== userIdCacheToken()) return null
+        latestHomePage = enrichedPage
+        return snapshot(enrichedPage)
+    }
+
+    private fun snapshot(homePage: com.yenaly.han1meviewer.shared.model.HomePage): HomeFeedSnapshot {
         val sections = homePage.sections.mapNotNull { section ->
             val videos = section.items.map { item ->
                 HomeVideoSnapshot(
