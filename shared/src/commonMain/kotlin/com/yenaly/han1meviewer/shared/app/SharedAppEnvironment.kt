@@ -173,10 +173,10 @@ class SharedAppEnvironment(
         cachedCurrentUserId.store(null)
     }
 
-    private fun cacheCurrentUserId(userId: String?, token: Any?) {
+    private fun cacheCurrentUserId(userId: String?, token: Any?, hasConfirmedLogin: Boolean) {
         val expectedToken = token ?: return
         if (expectedToken === currentUserIdCacheToken.load() &&
-            (userId != null || !sessionStore.loadCookies().hasConfirmedLogin(siteDomain))
+            (userId != null || !hasConfirmedLogin)
         ) {
             cachedCurrentUserId.store(CachedCurrentUserId(userId, expectedToken))
         }

@@ -14,7 +14,7 @@ class HomeFeature(
     private val onSessionCleared: () -> Unit = {},
     private val siteDomain: String = "hanime1.me",
     private val userIdCacheToken: () -> Any? = { null },
-    private val onUserIdResolved: (String?, Any?) -> Unit = { _, _ -> },
+    private val onUserIdResolved: (String?, Any?, Boolean) -> Unit = { _, _, _ -> },
 ) {
     private var latestHomePage: com.yenaly.han1meviewer.shared.model.HomePage? = null
     private var latestHomeToken: Any? = null
@@ -28,7 +28,8 @@ class HomeFeature(
             latestHomeToken = null
             throw CancellationException("Session changed while loading home")
         }
-        if (sessionStore?.loadCookies()?.hasConfirmedLogin(siteDomain) == true &&
+        val hasConfirmedLogin = sessionStore?.loadCookies()?.hasConfirmedLogin(siteDomain) == true
+        if (hasConfirmedLogin &&
             homePage.userId.isNullOrBlank() &&
             homePage.username.isNullOrBlank()
         ) {
@@ -40,7 +41,7 @@ class HomeFeature(
         }
         latestHomePage = homePage
         latestHomeToken = cacheToken
-        onUserIdResolved(homePage.userId, cacheToken)
+        onUserIdResolved(homePage.userId, cacheToken, hasConfirmedLogin)
         return snapshot(homePage)
     }
 

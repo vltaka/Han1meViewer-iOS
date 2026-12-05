@@ -43,7 +43,7 @@ class HomeFeatureTest {
         val feature = HomeFeature(
             repository = repository,
             userIdCacheToken = { expectedToken },
-            onUserIdResolved = { userId, token ->
+            onUserIdResolved = { userId, token, _ ->
                 resolvedUserId = userId
                 resolvedToken = token
             },
