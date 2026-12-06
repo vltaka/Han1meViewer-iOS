@@ -52,7 +52,10 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
         let generation = requestGeneration
         currentPage = 0
         hasNextPage = false
-        let existingSnapshot: S? = if case .loaded(let s) = state { s } else { nil }
+        let existingSnapshot: S? = switch state {
+        case .loaded(let snapshot), .loadingMore(let snapshot): snapshot
+        case .idle, .loading, .failed: nil
+        }
         await executeLoad(page: 1, appendingTo: existingSnapshot, generation: generation)
     }
 
@@ -117,7 +120,7 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
             }
             return
         }
-        
+
         if let existingSnapshot {
             // Refresh resets pagination before requesting page one. Restore
             // the visible snapshot's metadata on failure so retry still works.

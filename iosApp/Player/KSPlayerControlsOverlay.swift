@@ -42,8 +42,9 @@ struct KSPlayerControlsOverlay: View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = isFullscreen ? max(16, max(proxy.safeAreaInsets.leading, proxy.safeAreaInsets.trailing)) : 16
             let topInset: CGFloat = isFullscreen ? max(5, proxy.safeAreaInsets.top) : max(4, statusBarInset + 4)
-            let bottomInset = max(14, proxy.safeAreaInsets.bottom)
-            let displayMenuHeight = max(44, proxy.size.height - topInset - (isFullscreen ? 20 * controlScale + 2 : 0) - max(44, 44 * controlScale) - 8)
+            let lockBottomInset = max(14, proxy.safeAreaInsets.bottom)
+            let controlsBottomInset = isFullscreen ? lockBottomInset : max(10, proxy.safeAreaInsets.bottom)
+            let displayMenuHeight = max(44, proxy.size.height - topInset - (isFullscreen ? 22 : 0) - max(44, 44 * controlScale) - 8)
             ZStack {
                 if activePopupMenu != nil {
                     Color.clear
@@ -68,20 +69,20 @@ struct KSPlayerControlsOverlay: View {
                     }
                     bottomControls(
                         availableWidth: proxy.size.width - 2 * horizontalInset,
-                        availableHeight: proxy.size.height - bottomInset - topInset,
+                        availableHeight: proxy.size.height - controlsBottomInset - topInset,
                         includeTransportControls: transportPosition == .bottom
                     ).zIndex(2)
                 }
                 .padding(.horizontal, horizontalInset)
                 .padding(.top, topInset)
-                .padding(.bottom, bottomInset)
+                .padding(.bottom, controlsBottomInset)
                 .foregroundStyle(.white)
                 .zIndex(1)
 
                 if activePopupMenu == nil {
                     KSPlayerPositionedLockButton(
                         position: lockPosition, isLocked: isPlaybackLocked, scale: controlScale,
-                        horizontalInset: horizontalInset, bottomInset: bottomInset
+                        horizontalInset: horizontalInset, bottomInset: lockBottomInset
                     ) {
                         isPlaybackLocked.toggle()
                         if isPlaybackLocked { onCancelAutoHide() } else { onScheduleAutoHide() }
@@ -94,7 +95,7 @@ struct KSPlayerControlsOverlay: View {
     }
 
     private func centerControls(scale: CGFloat) -> some View {
-        HStack(spacing: (isFullscreen ? 36 : 24) * scale) {
+        HStack(spacing: (isFullscreen ? 20 : 12) * scale) {
             if showsSkipButtons { skipButton(backward: true, scale: scale) }
             Button {
                 onTogglePlayPause()
@@ -143,7 +144,7 @@ struct KSPlayerControlsOverlay: View {
                 .padding(.horizontal, sideReserve)
                 .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(height: 20 * controlScale)
+        .frame(height: 20)
     }
 
     @ViewBuilder
@@ -152,7 +153,7 @@ struct KSPlayerControlsOverlay: View {
             HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
         } else if compact {
             VStack(spacing: 0) {
-                titleLabel.frame(maxWidth: .infinity).padding(.horizontal, 12 * controlScale)
+                titleLabel.frame(maxWidth: .infinity).frame(height: 20).padding(.horizontal, 12 * controlScale)
                 HStack(spacing: 8) { backButton; Spacer(minLength: 4); topActions(menuMaxHeight: menuMaxHeight) }
             }
         } else {
@@ -165,7 +166,7 @@ struct KSPlayerControlsOverlay: View {
 
     private var titleLabel: some View {
         Text(title)
-            .font(.system(size: 15 * controlScale, weight: .semibold))
+            .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -269,24 +270,18 @@ struct KSPlayerControlsOverlay: View {
         let scale = controlScale
         let useCompactOptions = includeTransportControls && availableWidth < 560
         let menuMaxHeight = max(44, availableHeight - max(44, 44 * scale) - 6 * scale)
-        return VStack(spacing: 7 * scale) {
-            progressRow(scale: scale)
-            HStack(spacing: includeTransportControls ? 6 * scale : 10 * scale) {
-                Spacer(minLength: lockWidth)
-                if includeTransportControls {
-                    centerControls(scale: transportScale)
-                    Spacer(minLength: 4 * scale)
-                }
-                if useCompactOptions {
-                    compactPlaybackOptionsMenu(scale: scale, maxHeight: menuMaxHeight)
-                } else {
-                    playbackRateMenu(scale: scale, maxHeight: menuMaxHeight)
-                    if playbackSources.count > 1 { qualityMenu(scale: scale, maxHeight: menuMaxHeight) }
-                    if hasEpisodes {
-                        KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集", scale: scale) {
-                            dismissPopupMenu()
-                            onOpenEpisodes()
-                        }
+        let componentActions = HStack(spacing: includeTransportControls ? 6 * scale : 10 * scale) {
+            Spacer(minLength: lockWidth)
+            Spacer(minLength: includeTransportControls ? 8 * scale : 0)
+            if useCompactOptions {
+                compactPlaybackOptionsMenu(scale: scale, maxHeight: menuMaxHeight)
+            } else {
+                playbackRateMenu(scale: scale, maxHeight: menuMaxHeight)
+                if playbackSources.count > 1 { qualityMenu(scale: scale, maxHeight: menuMaxHeight) }
+                if hasEpisodes {
+                    KSPlayerIconButton(systemImage: "list.bullet.rectangle", label: "选集", scale: scale) {
+                        dismissPopupMenu()
+                        onOpenEpisodes()
                     }
                 }
                 KSPlayerIconButton(
@@ -298,6 +293,18 @@ struct KSPlayerControlsOverlay: View {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen.toggle() }
                     onScheduleAutoHide()
                 }
+            }
+        }
+        return VStack(spacing: isFullscreen ? 7 * scale : 5 * scale) {
+            progressRow(scale: scale)
+            if includeTransportControls {
+                ZStack {
+                    componentActions.frame(maxWidth: .infinity)
+                    centerControls(scale: transportScale)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                componentActions
             }
         }
     }
@@ -314,6 +321,7 @@ struct KSPlayerControlsOverlay: View {
         if hasEpisodes {
             items.append(KSPlayerPopupMenuItem(id: "episodes", title: "选集"))
         }
+        items.append(KSPlayerPopupMenuItem(id: "fullscreen", title: isFullscreen ? "退出全屏" : "全屏"))
         return KSPlayerAnchoredMenuButton(
             menuID: "playback-options",
             title: "更多",
@@ -337,6 +345,8 @@ struct KSPlayerControlsOverlay: View {
                 }
             } else if selectedID == "episodes" {
                 onOpenEpisodes()
+            } else if selectedID == "fullscreen" {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { isFullscreen.toggle() }
             }
         }
     }

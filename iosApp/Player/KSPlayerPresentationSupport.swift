@@ -147,21 +147,18 @@ struct KSPlayerControlViewport: Codable, Equatable {
         let compact = width < 520
         func chromeHeight(_ scale: Double) -> Double {
             let target = max(44, 44 * scale)
-            let header = target + (compact && !isFullscreen ? 18 * scale : 0) + (isFullscreen ? 20 * scale + 2 : 0)
-            return header + target + 35 * scale
+            let titleHeight = compact && !isFullscreen ? 20.0 : 0
+            let fullscreenStatusHeight = isFullscreen ? 22.0 : 0
+            let header = target + titleHeight + fullscreenStatusHeight
+            return header + target + (isFullscreen ? 35 : 33) * scale
         }
         func centerWidth(_ scale: Double) -> Double {
             showsSkipButtons
-                ? max(44, 56 * scale) + 2 * max(44, 44 * scale) + (isFullscreen ? 72 : 48) * scale
+                ? max(44, 56 * scale) + 2 * max(44, 44 * scale) + 2 * (isFullscreen ? 20 : 12) * scale
                 : max(44, 56 * scale)
         }
         func lockReserve(_ scale: Double) -> Double {
             lockPosition == .bottomLeft ? 0 : 2 * (max(44, 44 * scale) + 8)
-        }
-        func transportRowWidth(_ scale: Double) -> Double {
-            showsSkipButtons
-                ? max(44, 56 * scale) + 2 * max(44, 44 * scale) + (isFullscreen ? 72 : 48) * scale
-                : max(44, 56 * scale)
         }
         func transportFits(_ scale: Double) -> Bool {
             centerWidth(scale) + lockReserve(0.75) <= width
@@ -176,21 +173,26 @@ struct KSPlayerControlViewport: Codable, Equatable {
             let target = max(44, 44 * scale)
             let needsBottomTransport = transportPosition == .bottom
             let useCompactOptions = needsBottomTransport && width < 560
+            let menuCount = useCompactOptions ? 1.0 : (1.0 + (hasQuality ? 1.0 : 0.0))
+            let menus = menuCount * 72.0 * scale
+            let iconCount = needsBottomTransport
+                ? (useCompactOptions ? 0.0 : (1.0 + (hasEpisodes ? 1.0 : 0.0)))
+                : (hasEpisodes ? 2.0 : 1.0)
+            let icons = iconCount * target
+            let actionCount = menuCount + iconCount
+            let spacing = (needsBottomTransport ? 6.0 : 10.0) * scale
+            let actionGaps = max(0, actionCount - 1) * spacing
             let lockWidth = lockPosition == .bottomLeft ? target : 0
-            let auxiliaryCount = useCompactOptions ? 1 : (1 + (hasQuality ? 1 : 0) + (hasEpisodes ? 1 : 0))
-            let menus = (useCompactOptions ? 72.0 : (hasQuality ? 144.0 : 72.0)) * scale
-            let icons = (needsBottomTransport
-                ? (useCompactOptions || !hasEpisodes ? 1.0 : 2.0)
-                : (hasEpisodes ? 2.0 : 1.0)) * target
-            let gaps = needsBottomTransport
-                ? (Double(3 + auxiliaryCount) * 6 + 4) * scale
-                : (2 + (hasQuality ? 1.0 : 0) + (hasEpisodes ? 1.0 : 0)) * 10 * scale
-            let rowWidth = lockWidth + menus + icons + gaps
-                + (needsBottomTransport ? transportRowWidth(scale) : 0)
+            let spacerWidth = (needsBottomTransport ? 8.0 : 0.0) * scale + 2 * spacing
+            let rightActionWidth = menus + icons + actionGaps
+            let rowWidth = lockWidth + spacerWidth + rightActionWidth
             let headerWidth = max(4 * target + 32, compact ? 0 : (isFullscreen ? 480 : 388) * scale)
             let centerFits = needsBottomTransport
-                || centerWidth(fittedTransport) + lockReserve(scale) <= width
-            let centerHeight = needsBottomTransport ? 0 : max(44, 56 * fittedTransport)
+                ? centerWidth(scale) + 2 * (max(rightActionWidth, lockWidth) + 8 * scale) <= width
+                : centerWidth(fittedTransport) + lockReserve(scale) <= width
+            let centerHeight = needsBottomTransport
+                ? max(0, max(44, 56 * scale) - target)
+                : max(44, 56 * fittedTransport)
             return max(rowWidth, headerWidth) <= width
                 && centerFits
                 && chromeHeight(scale) + centerHeight + 12 <= height

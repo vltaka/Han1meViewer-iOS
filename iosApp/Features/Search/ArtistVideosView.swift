@@ -416,6 +416,9 @@ struct SearchVideoCard: View {
                             if let views = video.views, !views.isEmpty {
                                 Label(views, systemImage: "play.circle")
                             }
+                            if let reviews = video.reviews, !reviews.isEmpty {
+                                Label(reviews, systemImage: "hand.thumbsup")
+                            }
                             Spacer(minLength: 8)
                             if let duration = video.duration, !duration.isEmpty {
                                 Label(duration, systemImage: "clock")

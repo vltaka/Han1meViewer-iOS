@@ -7,9 +7,16 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
 
     private let loadPage: (Int32) async throws -> UserVideoListSnapshot
     private let removeVideo: ((String) async throws -> UserVideoListMutationSnapshot)?
+    private let postsFavoriteChange: Bool
+    private var appliedFavoriteRevision = VideoLibraryChangeNotification.favoritesRevision
+    private var requestedFavoriteRevision = 0
+    private var requestedRevisionGeneration = 0
+    private var isApplyingFavoriteRevision = false
     private var mutationTask: Task<Void, Never>?
+    private var mutationGeneration = 0
 
-    init(feature: UserVideoListFeature) {
+    init(feature: UserVideoListFeature, postsFavoriteChange: Bool = false) {
+        self.postsFavoriteChange = postsFavoriteChange
         self.loadPage = { page in
             try await feature.load(page: page)
         }
@@ -19,6 +26,7 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
     }
 
     init(feature: PlaylistVideoListFeature) {
+        self.postsFavoriteChange = false
         self.loadPage = { page in
             try await feature.load(page: page)
         }
@@ -29,17 +37,70 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
         removeVideo != nil
     }
 
+    override func load() {
+        requestedFavoriteRevision = VideoLibraryChangeNotification.favoritesRevision
+        requestedRevisionGeneration = currentGeneration + 1
+        isApplyingFavoriteRevision = true
+        super.load()
+    }
+
+    override func refresh() async {
+        requestedFavoriteRevision = VideoLibraryChangeNotification.favoritesRevision
+        requestedRevisionGeneration = currentGeneration + 1
+        isApplyingFavoriteRevision = true
+        await super.refresh()
+    }
+
+    func refreshIfFavoriteListChanged() async {
+        guard postsFavoriteChange,
+              VideoLibraryChangeNotification.favoritesRevision != appliedFavoriteRevision else { return }
+        let revision = VideoLibraryChangeNotification.favoritesRevision
+        if isApplyingFavoriteRevision, requestedFavoriteRevision == revision,
+           requestedRevisionGeneration == currentGeneration { return }
+        if case .idle = state {
+            load()
+        } else {
+            await refresh()
+        }
+    }
+
+    override func loadIfNeeded() {
+        let revision = VideoLibraryChangeNotification.favoritesRevision
+        if postsFavoriteChange, revision != appliedFavoriteRevision {
+            if case .idle = state {
+                load()
+            } else {
+                Task { await refreshIfFavoriteListChanged() }
+            }
+            return
+        }
+        super.loadIfNeeded()
+    }
+
+    private func markFavoriteRevisionApplied(for generation: Int, page: Int32) {
+        guard postsFavoriteChange, page == 1, generation == requestedRevisionGeneration,
+              case .loaded(let snapshot) = state, snapshot.loadMoreError == nil else { return }
+        appliedFavoriteRevision = max(appliedFavoriteRevision, requestedFavoriteRevision)
+    }
+
     func delete(at offsets: IndexSet) {
         guard let removeVideo else { return }
         guard case .loaded(let snapshot) = state else { return }
 
+        cancelLoading()
+        isApplyingFavoriteRevision = false
         let videoCodes = offsets.map { snapshot.videos[$0].videoCode }
         state = .loaded(snapshot.removing(videoCodes: videoCodes))
         actionErrorMessage = nil
 
-        mutationTask?.cancel()
+        let removeVideo = removeVideo
+        mutationGeneration &+= 1
+        let generation = mutationGeneration
+        let previousMutation = mutationTask
         mutationTask = Task { [weak self] in
             guard let self else { return }
+            await previousMutation?.value
+            guard !Task.isCancelled else { return }
             do {
                 try await withThrowingTaskGroup(of: Void.self) { group in
                     for videoCode in videoCodes {
@@ -55,16 +116,30 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
                     }
                     try await group.waitForAll()
                 }
+                if postsFavoriteChange {
+                    VideoLibraryChangeNotification.postFavoritesChange(source: self)
+                }
+                guard generation == mutationGeneration else { return }
+                await refresh()
             } catch {
+                if postsFavoriteChange {
+                    VideoLibraryChangeNotification.postFavoritesChange(source: self)
+                }
+                guard generation == mutationGeneration else { return }
                 CloudflareChallengeCenter.requestChallengeIfNeeded(for: error)
                 actionErrorMessage = ErrorMessage.userFriendly(error)
-                load()
+                await refresh()
             }
         }
     }
 
     override func executeLoad(page: Int32, appendingTo existingSnapshot: UserVideoListScreenSnapshot?, generation: Int) async {
         do {
+            defer {
+                if page == 1 && generation == requestedRevisionGeneration {
+                    isApplyingFavoriteRevision = false
+                }
+            }
             let snapshot = try await loadPage(page)
             guard !Task.isCancelled, generation == currentGeneration else { return }
             if snapshot.authRequired {
@@ -73,6 +148,7 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
             }
             let screenSnapshot = UserVideoListScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
             applyLoadResult(screenSnapshot)
+            markFavoriteRevisionApplied(for: generation, page: page)
         } catch is CancellationError {
             return
         } catch {

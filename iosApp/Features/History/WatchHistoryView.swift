@@ -38,6 +38,10 @@ struct WatchHistoryView: View {
         .hidesTabBarOnAppear()
         .refreshable { await viewModel.refresh() }
         .onAppear { viewModel.loadIfNeeded() }
+        .onReceive(NotificationCenter.default.publisher(for: VideoLibraryChangeNotification.localWatchHistory)) { notification in
+            if let source = notification.object as? WatchHistoryViewModel, source === viewModel { return }
+            Task { await viewModel.refreshIfHistoryChanged() }
+        }
     }
 
     @ViewBuilder

@@ -1,5 +1,32 @@
+import Combine
 import Foundation
 import KSPlayer
+
+/// Each rebuilt representable owns a distinct KSPlayer coordinator. An old
+/// representable's dismantle must never reset the replacement's callbacks.
+@MainActor
+final class KSPlayerSession: ObservableObject {
+    @Published private(set) var coordinator = KSVideoPlayer.Coordinator()
+    private var coordinatorChanges: AnyCancellable?
+
+    init() { observeCoordinator() }
+
+    func replaceCoordinator() {
+        let previous = coordinator
+        let replacement = KSVideoPlayer.Coordinator()
+        replacement.playbackRate = previous.playbackRate
+        replacement.playbackVolume = previous.playbackVolume
+        replacement.isMuted = previous.isMuted
+        coordinator = replacement
+        observeCoordinator()
+    }
+
+    private func observeCoordinator() {
+        coordinatorChanges = coordinator.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+}
 
 enum KSPlayerDragKind: Equatable {
     case none
@@ -39,7 +66,6 @@ enum KSPlayerDisplayFormatter {
 
 enum KSPlayerOptionsFactory {
     static func make(
-        resumeSeconds: TimeInterval,
         autoPlay: Bool,
         playbackRate: Float,
         referer: String
@@ -59,9 +85,9 @@ enum KSPlayerOptionsFactory {
         options.preferredForwardBufferDuration = 12
         options.maxBufferDuration = 60
         options.startPlayRate = playbackRate
-        if resumeSeconds > 1 {
-            options.startPlayTime = resumeSeconds
-        }
+        // KSPlayerOptions.startPlayTime and KSPlayerPlaybackStateCoordinator
+        // must not both restore a position: the coordinator owns the single
+        // seek so it can preserve paused-vs-playing intent across sources.
         return options
     }
 }

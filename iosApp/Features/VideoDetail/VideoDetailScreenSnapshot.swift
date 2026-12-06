@@ -20,7 +20,7 @@ struct VideoDetailScreenSnapshot {
     let currentUserId: String?
     private(set) var isWatchLater: Bool
     let originalComic: String?
-    let playbackPositionMillis: Int64
+    private(set) var playbackPositionMillis: Int64
     let tags: [String]
     let playbackSources: [VideoPlaybackSourceRow]
     let playlistName: String?
@@ -114,6 +114,12 @@ struct VideoDetailScreenSnapshot {
         self.playlistVideos = []
         self.myListItems = []
         self.relatedVideos = []
+    }
+
+    func updatingPlaybackPosition(_ position: Int64) -> VideoDetailScreenSnapshot {
+        var updated = self
+        updated.playbackPositionMillis = max(0, position)
+        return updated
     }
 
     func updatingFavorite(isFavorite: Bool) -> VideoDetailScreenSnapshot {

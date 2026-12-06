@@ -111,6 +111,7 @@ class SearchFeature(
                 coverUrl = item.coverUrl,
                 duration = item.duration,
                 views = item.views,
+                reviews = item.reviews,
                 uploadTime = item.uploadTime,
                 artist = item.currentArtist,
             )
@@ -178,6 +179,7 @@ data class SearchVideoSnapshot(
     val coverUrl: String?,
     val duration: String?,
     val views: String?,
+    val reviews: String?,
     val uploadTime: String?,
     val artist: String?,
 )

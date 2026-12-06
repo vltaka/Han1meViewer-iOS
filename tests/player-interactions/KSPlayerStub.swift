@@ -12,6 +12,8 @@ public enum KSPlayerState: Equatable {
 @MainActor
 public final class TestMediaPlayer {
     public var naturalSize = CGSize(width: 1920, height: 1080)
+    public var currentPlaybackTime: TimeInterval = 0
+    public var duration: TimeInterval = 100
     public var isPlaying = false
     public init() {}
 }
@@ -28,15 +30,42 @@ public final class KSPlayerLayer {
     public var onSeek: (() -> Void)?
     public private(set) var playCount = 0
     public private(set) var pauseCount = 0
+    public private(set) var prepareCount = 0
     public private(set) var seeks: [SeekRequest] = []
+    private struct DeferredSeek {
+        let time: TimeInterval
+        let autoPlay: Bool
+        let result: Bool
+        let completion: (Bool) -> Void
+    }
+
+    private var deferredSeeks: [DeferredSeek] = []
+    public var defersSeekCompletions = false
+    public var seekCompletionResult = true
     public private(set) var state: KSPlayerState = .initialized {
         willSet {
             if state != newValue { onState?(newValue) }
         }
     }
 
+    public var pendingSeekCompletionCount: Int { deferredSeeks.count }
+
     public init() {}
     public func emit(_ state: KSPlayerState) { self.state = state }
+
+    public func completeNextSeek(result: Bool? = nil) {
+        guard !deferredSeeks.isEmpty else { return }
+        let deferred = deferredSeeks.removeFirst()
+        let finished = result ?? deferred.result
+        if finished { player.currentPlaybackTime = deferred.time }
+        if finished && deferred.autoPlay { play() }
+        deferred.completion(finished)
+    }
+
+    public func prepareToPlay() {
+        prepareCount += 1
+        state = .preparing
+    }
 
     public func play() {
         playCount += 1
@@ -53,8 +82,15 @@ public final class KSPlayerLayer {
     public func seek(time: TimeInterval, autoPlay: Bool, completion: @escaping (Bool) -> Void) {
         seeks.append(SeekRequest(time: time, autoPlay: autoPlay))
         onSeek?()
-        if autoPlay { play() }
-        completion(true)
+        if defersSeekCompletions {
+            deferredSeeks.append(DeferredSeek(
+                time: time, autoPlay: autoPlay, result: seekCompletionResult, completion: completion
+            ))
+            return
+        }
+        if seekCompletionResult { player.currentPlaybackTime = time }
+        if seekCompletionResult && autoPlay { play() }
+        completion(seekCompletionResult)
     }
 }
 

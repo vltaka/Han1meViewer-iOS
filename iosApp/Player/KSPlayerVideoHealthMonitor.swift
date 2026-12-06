@@ -33,6 +33,11 @@ final class KSPlayerVideoHealthMonitor: ObservableObject {
             stop()
             return
         }
+        let shouldMonitor = isPlaying && !isWaiting && av.player.timeControlStatus == .playing
+        guard shouldMonitor else {
+            stop()
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         if item !== currentItem {
             stop()
@@ -43,23 +48,21 @@ final class KSPlayerVideoHealthMonitor: ObservableObject {
             item = currentItem
             output = newOutput
         }
-        let shouldMonitor = isPlaying && !isWaiting && av.player.timeControlStatus == .playing
         let clock = av.player.currentTime()
         var hasNewFrame = false
-        if shouldMonitor, let output, clock.isNumeric, output.hasNewPixelBuffer(forItemTime: clock) {
+        if let output, clock.isNumeric, output.hasNewPixelBuffer(forItemTime: clock) {
             var frameTime = CMTime.invalid
             hasNewFrame = output.copyPixelBuffer(forItemTime: clock, itemTimeForDisplay: &frameTime) != nil
         }
         if hasNewFrame, suspectsStall { suspectsStall = false }
-        if !shouldMonitor { suspectsStall = false }
 
         // Repair only a demonstrably detached layer, without disturbing the
         // playback clock, pause intent, rate, item, or ordinary buffering.
-        if shouldMonitor, av.view?.window != nil, av.playerLayer.player !== av.player,
+        if av.view?.window != nil, av.playerLayer.player !== av.player,
            now - lastReattachAt > 10 {
             reattach(av, reason: "detached-layer")
         }
-        if policy.sample(now: now, playbackTime: clock.seconds, hasNewFrame: hasNewFrame, monitoring: shouldMonitor) {
+        if policy.sample(now: now, playbackTime: clock.seconds, hasNewFrame: hasNewFrame, monitoring: true) {
             suspectsStall = true
             let access = currentItem.accessLog()?.events.last
             let error = currentItem.errorLog()?.events.last

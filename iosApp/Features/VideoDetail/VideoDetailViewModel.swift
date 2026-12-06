@@ -20,6 +20,7 @@ final class VideoDetailViewModel: ObservableObject {
     private var loadRequestID = UUID()
     private var loadTask: Task<Void, Never>?
     private var pendingPlaybackMillis: Int64?
+    private var lastNotifiedLocalHistoryPosition: Int64?
     private var progressSavePolicy = KSPlayerProgressSavePolicy()
 
     init(videoFeature: VideoFeature) {
@@ -77,8 +78,11 @@ final class VideoDetailViewModel: ObservableObject {
             guard !Task.isCancelled, loadRequestID == requestID else { return }
             loadedVideoCode = videoCode
             pendingPlaybackMillis = snapshot.playbackPositionMillis
+            lastNotifiedLocalHistoryPosition = snapshot.playbackPositionMillis
             progressSavePolicy.reset(position: snapshot.playbackPositionMillis)
             state = .loaded(VideoDetailScreenSnapshot(snapshot))
+            VideoLibraryChangeNotification.postOnlineWatchHistoryChange(source: self)
+            VideoLibraryChangeNotification.postLocalWatchHistoryChange(source: self)
         } catch is CancellationError {
             return
         } catch {
@@ -93,14 +97,28 @@ final class VideoDetailViewModel: ObservableObject {
               case .loaded(let snapshot) = state else { return }
         let millis = Int64(seconds * 1000)
         pendingPlaybackMillis = millis
-        guard progressSavePolicy.shouldSave(position: millis, now: ProcessInfo.processInfo.systemUptime, force: force) else { return }
-        videoFeature.recordPlaybackPosition(videoCode: snapshot.videoCode, playbackPositionMillis: millis)
+        if progressSavePolicy.shouldSave(position: millis, now: ProcessInfo.processInfo.systemUptime, force: force) {
+            updateLoadedSnapshot { $0.updatingPlaybackPosition(millis) }
+            videoFeature.recordPlaybackPosition(videoCode: snapshot.videoCode, playbackPositionMillis: millis)
+        }
+        if force {
+            notifyLocalHistoryProgressIfChanged(millis)
+        }
     }
 
     func flushPlaybackPosition() {
-        guard case .loaded(let snapshot) = state, let millis = pendingPlaybackMillis,
-              progressSavePolicy.shouldSave(position: millis, now: ProcessInfo.processInfo.systemUptime, force: true) else { return }
-        videoFeature.recordPlaybackPosition(videoCode: snapshot.videoCode, playbackPositionMillis: millis)
+        guard case .loaded(let snapshot) = state, let millis = pendingPlaybackMillis else { return }
+        if progressSavePolicy.shouldSave(position: millis, now: ProcessInfo.processInfo.systemUptime, force: true) {
+            updateLoadedSnapshot { $0.updatingPlaybackPosition(millis) }
+            videoFeature.recordPlaybackPosition(videoCode: snapshot.videoCode, playbackPositionMillis: millis)
+        }
+        notifyLocalHistoryProgressIfChanged(millis)
+    }
+
+    private func notifyLocalHistoryProgressIfChanged(_ millis: Int64) {
+        guard lastNotifiedLocalHistoryPosition != millis else { return }
+        lastNotifiedLocalHistoryPosition = millis
+        VideoLibraryChangeNotification.postLocalWatchHistoryChange(source: self)
     }
 
     func isActionRunning(_ id: String) -> Bool {
@@ -125,6 +143,7 @@ final class VideoDetailViewModel: ObservableObject {
                 isFavorite: nextValue
             )
             self.updateLoadedSnapshot { $0.updatingFavorite(isFavorite: nextValue) }
+            VideoLibraryChangeNotification.postFavoritesChange()
             let key = nextValue ? "video.action.favorite.added" : "video.action.favorite.removed"
             let symbol = nextValue ? "heart.fill" : "heart.slash.fill"
             self.showActionMessage(NSLocalizedString(key, comment: ""), kind: .success(systemImage: symbol))

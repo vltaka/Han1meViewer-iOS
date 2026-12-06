@@ -6,6 +6,7 @@ struct UserVideoListView: View {
     private let title: String
     private let emptyMessage: String
     private let hideTabBarWhenShown: Bool
+    private let observesFavoriteChanges: Bool
     private let videoFeature: VideoFeature
     private let commentFeature: CommentFeature
     @AppStorage private var layout: String
@@ -26,9 +27,10 @@ struct UserVideoListView: View {
         self.title = title
         self.emptyMessage = emptyMessage
         self.hideTabBarWhenShown = hideTabBarWhenShown
+        self.observesFavoriteChanges = persistenceKey == "favorites"
         self.videoFeature = environment.videoFeature()
         self.commentFeature = environment.commentFeature()
-        _viewModel = StateObject(wrappedValue: UserVideoListViewModel(feature: feature))
+        _viewModel = StateObject(wrappedValue: UserVideoListViewModel(feature: feature, postsFavoriteChange: persistenceKey == "favorites"))
         let key = "mine.video-list.\(persistenceKey)"
         _layout = AppStorage(wrappedValue: "list", "\(key).layout")
         _gridColumnCount = AppStorage(wrappedValue: 3, "\(key).columns")
@@ -46,6 +48,7 @@ struct UserVideoListView: View {
         self.title = title
         self.emptyMessage = emptyMessage
         self.hideTabBarWhenShown = hideTabBarWhenShown
+        self.observesFavoriteChanges = false
         self.videoFeature = environment.videoFeature()
         self.commentFeature = environment.commentFeature()
         _viewModel = StateObject(wrappedValue: UserVideoListViewModel(feature: feature))
@@ -77,6 +80,15 @@ struct UserVideoListView: View {
         .hidesTabBarOnAppear(hideTabBarWhenShown)
         .refreshable { await viewModel.refresh() }
         .task { viewModel.loadIfNeeded() }
+        .onAppear {
+            guard observesFavoriteChanges else { return }
+            Task { await viewModel.refreshIfFavoriteListChanged() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: VideoLibraryChangeNotification.favorites)) { notification in
+            guard observesFavoriteChanges else { return }
+            if let source = notification.object as? UserVideoListViewModel, source === viewModel { return }
+            Task { await viewModel.refreshIfFavoriteListChanged() }
+        }
         .onDisappear {
             if hideTabBarWhenShown { viewModel.cancelLoading() }
         }

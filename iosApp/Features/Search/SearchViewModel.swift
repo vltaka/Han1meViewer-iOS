@@ -253,6 +253,7 @@ struct SearchScreenSnapshot: PaginatedSnapshot {
                 coverUrl: item.coverUrl,
                 duration: item.duration,
                 views: item.views,
+                reviews: item.reviews,
                 uploadTime: item.uploadTime,
                 artist: item.artist
             )
@@ -286,6 +287,7 @@ struct SearchVideoRow: Identifiable {
     let coverUrl: String?
     let duration: String?
     let views: String?
+    let reviews: String?
     let uploadTime: String?
     let artist: String?
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Apple-Music-style centred HUD: a 200×200 rounded-rect material panel
+/// Compact Apple-style centered HUD for brief action feedback.
 /// with a single big SF Symbol over a bold caption. Same design family
 /// as the system volume / AirPods-connected indicators. Caller renders
 /// it inside an `.overlay(alignment: .center)` and is responsible for
@@ -10,23 +10,24 @@ struct AppleStyleHUD: View {
     let message: String
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 10) {
             iconView
-                .font(.system(size: 72, weight: .semibold))
+                .font(.system(size: 34, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(.primary)
 
             Text(message)
-                .font(.title3.weight(.semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 8)
         }
-        .frame(width: 200, height: 200)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 30, x: 0, y: 8)
+        .frame(width: 176)
+        .frame(minHeight: 108)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 5)
         .accessibilityElement(children: .combine)
     }
 

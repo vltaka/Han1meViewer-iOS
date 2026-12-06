@@ -42,7 +42,8 @@ struct KSPlayerView: View {
     let onSelectEpisode: (String) -> Void
     let onFlushProgress: () -> Void
 
-    @StateObject private var coordinator = KSVideoPlayer.Coordinator()
+    @StateObject private var playerSession = KSPlayerSession()
+    private var coordinator: KSVideoPlayer.Coordinator { playerSession.coordinator }
     @StateObject private var playbackState = KSPlayerPlaybackStateCoordinator()
     @State private var showsControls = true
     @State private var isPlaybackLocked = false
@@ -68,6 +69,9 @@ struct KSPlayerView: View {
     @State private var selectedSourceID: String?
     @State private var playbackResumeSeconds: TimeInterval?
     @State private var shouldAutoPlayCurrentSource: Bool?
+    @State private var shouldResumeAfterBackground = false
+    @State private var hasPausedForBackground = false
+    @State private var wasPlayingBeforeInactive: Bool?
     /// Whether the player should auto-play on entering the detail page,
     /// or wait paused for the user to tap play. Mirrors PreferencesStore's
     /// auto_play_on_enter key (default ON).
@@ -129,6 +133,9 @@ struct KSPlayerView: View {
     @State private var isVolumeNormalizationActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playerStatusBarInset) private var statusBarInset
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var sceneIsActive = true
+    @State private var isPlayerMounted = false
     @State private var physicalVolumeHUDActive = false
     @State private var physicalVolumeHUDHideTask: Task<Void, Never>?
 
@@ -143,6 +150,10 @@ struct KSPlayerView: View {
     @StateObject private var adaptiveQualityController = KSPlayerAdaptiveQualityController()
     @State private var currentSpeedText: String?
     @State private var speedSampleTask: Task<Void, Never>?
+    @State private var playerPreparationTask: Task<Void, Never>?
+    @State private var playerReadyProgressTask: Task<Void, Never>?
+    @State private var playerRebuildGeneration = 0
+    @State private var preparedPlayerURL: URL?
     @State private var doubleTapSeekFeedback: KSPlayerSeekFeedback?
     @State private var doubleTapSeekHUDHideTask: Task<Void, Never>?
     @State private var playbackActionFeedback: String?
@@ -189,11 +200,10 @@ struct KSPlayerView: View {
 
     @ViewBuilder
     private func playerWithControls(url: URL) -> some View {
-        let resumeSeconds = playbackResumeSeconds
-            ?? TimeInterval(snapshot.playbackPositionMillis) / 1000
+        let playerCoordinator = coordinator
+        let generation = playerRebuildGeneration
         let options = KSPlayerOptionsFactory.make(
-            resumeSeconds: resumeSeconds,
-            autoPlay: shouldAutoPlayCurrentSource ?? autoPlayOnEnter,
+            autoPlay: false,
             playbackRate: savedPlaybackRate,
             referer: AppDomain.currentHomeURL
         )
@@ -207,18 +217,22 @@ struct KSPlayerView: View {
         ZStack {
             GeometryReader { proxy in
                 let videoFrame = displayMode.frame(width: Double(proxy.size.width), height: Double(proxy.size.height))
-                KSVideoPlayer(coordinator: coordinator, url: url, options: options)
+                KSVideoPlayer(coordinator: playerCoordinator, url: url, options: options)
                     .onPlay { current, total in
-                        guard URL(string: activeSource?.url ?? "") == url else { return }
+                        guard acceptsPlayerCallback(from: playerCoordinator, generation: generation, url: url) else { return }
                         handlePlaybackProgress(current: current, total: total)
                     }
-                    .onFinish { _, error in
-                        guard URL(string: activeSource?.url ?? "") == url else { return }
+                    .onFinish { layer, error in
+                        guard acceptsPlayerCallback(from: playerCoordinator, generation: generation, url: url),
+                              playerCoordinator.playerLayer === layer else { return }
                         handlePlaybackFinished(error: error)
                     }
                     .onStateChanged { layer, state in
+                        guard acceptsPlayerCallback(from: playerCoordinator, generation: generation, url: url),
+                              playerCoordinator.playerLayer === layer else { return }
                         handlePlayerState(layer: layer, state: state, url: url)
                     }
+                    .id(playerRebuildGeneration)
                     .frame(width: CGFloat(videoFrame.width), height: CGFloat(videoFrame.height))
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                     // Attach gestures to the video layer, NOT to the outer ZStack.
@@ -337,6 +351,11 @@ struct KSPlayerView: View {
         }
         .onValueChange(of: playbackState.isPlaying) { isPlaying in
             if !isPlaying { onFlushProgress() }
+            if isPlaying {
+                startSpeedSampling()
+            } else if !statusObserver.isWaitingForPlayback {
+                stopSpeedSampling(clearSpeed: true)
+            }
             if !isPlaying && !isPlaybackLocked {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                     showsControls = true
@@ -350,6 +369,7 @@ struct KSPlayerView: View {
     // MARK: - Playback coordination
 
     private func handlePlaybackProgress(current: TimeInterval, total: TimeInterval) {
+        guard coordinator.playerLayer?.state != .playedToTheEnd else { return }
         let boundedCurrent = current.isFinite ? max(0, current) : 0
         let hadPendingSeek = pendingSeek.target != nil
         let staleProgress = pendingSeek.shouldIgnoreProgress(boundedCurrent)
@@ -357,17 +377,6 @@ struct KSPlayerView: View {
             pendingSeekTimeoutTask?.cancel()
             pendingSeekTimeoutTask = nil
         }
-        // Hidden controls do not need ten whole-view refreshes per second.
-        if showsControls && !isPlaybackLocked && !showsEpisodes,
-           !isSliderEditing && !staleProgress,
-           abs(sliderValue - boundedCurrent) >= 0.25 {
-            sliderValue = boundedCurrent
-        }
-        statusObserver.updateProgress(
-            current: current,
-            total: total,
-            fallbackBufferedUntil: coordinator.playerLayer?.player.playableTime ?? 0
-        )
         playbackState.handleProgress(
             current: current,
             total: total,
@@ -376,14 +385,31 @@ struct KSPlayerView: View {
             player: coordinator,
             onProgress: { seconds in
                 guard !staleProgress else { return }
-                onProgress(seconds)
+                let accepted = seconds.isFinite ? max(0, seconds) : 0
+                // Hidden controls do not need ten whole-view refreshes per second.
+                if showsControls && !isPlaybackLocked && !showsEpisodes,
+                   !isSliderEditing, abs(sliderValue - accepted) >= 0.25 {
+                    sliderValue = accepted
+                }
+                statusObserver.updateProgress(
+                    current: accepted,
+                    total: total,
+                    fallbackBufferedUntil: coordinator.playerLayer?.player.playableTime ?? 0
+                )
+                onProgress(accepted)
+                if let resumeSeconds = playbackResumeSeconds, resumeSeconds.isFinite {
+                    let resumeLimit = total.isFinite && total > 1.5 ? max(0, total - 0.5) : max(0, resumeSeconds)
+                    if accepted + 2 >= min(max(resumeSeconds, 0), resumeLimit) {
+                        playbackResumeSeconds = nil
+                    }
+                }
             }
         )
     }
 
     private func commitSeek(to requestedTarget: TimeInterval) {
         let total = max(TimeInterval(coordinator.timemodel.totalTime), 0)
-        guard total > 0, requestedTarget.isFinite else { return }
+        guard total > 0, requestedTarget.isFinite, let layer = coordinator.playerLayer else { return }
         let target = min(max(requestedTarget, 0), total)
         if let lastSeekCommitTarget,
            abs(lastSeekCommitTarget - target) < 0.05,
@@ -391,6 +417,7 @@ struct KSPlayerView: View {
             return
         }
         videoHealthMonitor.resetGracePeriod()
+        playbackState.cancelResumeSeekForUserAction()
         lastSeekCommitTarget = target
         lastSeekCommitAt = Date()
         pendingSeekTimeoutTask?.cancel()
@@ -398,12 +425,19 @@ struct KSPlayerView: View {
         let generation = pendingSeek.generation
         sliderValue = target
         isSliderEditing = false
-        coordinator.playerLayer?.seek(time: target, autoPlay: playbackState.isPlaying) { _ in }
+        layer.seek(time: target, autoPlay: false) { _ in
+            Task { @MainActor in
+                guard isPlayerMounted, coordinator.playerLayer === layer,
+                      pendingSeek.generation == generation else { return }
+                playbackState.completeUserSeek(layer: layer)
+            }
+        }
         pendingSeekTimeoutTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled,
                   pendingSeek.generation == generation,
                   pendingSeek.target == target else { return }
+            playbackState.completeUserSeek(layer: layer)
             pendingSeek.clear()
             pendingSeekTimeoutTask = nil
             sliderValue = TimeInterval(coordinator.timemodel.currentTime)
@@ -411,8 +445,31 @@ struct KSPlayerView: View {
         scheduleAutoHide()
     }
 
+    private func preparePlayer(for url: URL, replacing oldLayer: KSPlayerLayer? = nil) {
+        guard isPlayerMounted else { return }
+        if oldLayer == nil, preparedPlayerURL == url { return }
+        playerPreparationTask?.cancel()
+        playerPreparationTask = Task { @MainActor in
+            for _ in 0..<40 {
+                guard !Task.isCancelled, isPlayerMounted else { return }
+                if let layer = coordinator.playerLayer, layer.url == url {
+                    let isReplacement = oldLayer.map { $0 !== layer } ?? true
+                    if isReplacement {
+                        preparedPlayerURL = url
+                        playerPreparationTask = nil
+                        layer.prepareToPlay()
+                        return
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+            playerPreparationTask = nil
+            AppLogger.log("player prepare timed out host=\(url.host ?? "unknown")")
+        }
+    }
+
     private func handlePlayerState(layer: KSPlayerLayer, state: KSPlayerState, url: URL) {
-        guard URL(string: activeSource?.url ?? "") == url else { return }
+        guard isPlayerMounted, URL(string: activeSource?.url ?? "") == url else { return }
         applyDisplayMode(to: layer.player)
         if rendererDiagnosticBudget > 0 {
             rendererDiagnosticBudget -= 1
@@ -426,15 +483,31 @@ struct KSPlayerView: View {
             autoPlay: shouldAutoPlayCurrentSource ?? autoPlayOnEnter,
             onNaturalSize: onNaturalSize
         )
+        if state == .readyToPlay {
+            playerReadyProgressTask?.cancel()
+            playerReadyProgressTask = Task { @MainActor in
+                await Task.yield()
+                guard !Task.isCancelled, isPlayerMounted,
+                      coordinator.playerLayer === layer,
+                      URL(string: activeSource?.url ?? "") == url else { return }
+                playerReadyProgressTask = nil
+                handlePlaybackProgress(
+                    current: layer.player.currentPlaybackTime,
+                    total: layer.player.duration
+                )
+            }
+        }
         let avPlayer = networkSpeedSampler.avPlayer(from: layer.player)
         // KSPlayer disables this in KSAVPlayerView. Apple's own waiting
         // controller is better at avoiding rapid play/stall oscillation on a
         // slow connection, while KSPlayer still owns the outer state machine.
         avPlayer?.automaticallyWaitsToMinimizeStalling = true
         statusObserver.observe(avPlayer)
-        handleRebufferTransition(isBuffering: state == .buffering)
-        if state == .bufferFinished {
-            adaptiveQualityController.markPlayable()
+        if sceneIsActive {
+            handleRebufferTransition(isBuffering: state == .buffering)
+            if state == .bufferFinished {
+                adaptiveQualityController.markPlayable()
+            }
         }
     }
 
@@ -528,6 +601,9 @@ struct KSPlayerView: View {
     // MARK: - Player lifecycle
 
     private func handlePlayerAppear() {
+        guard !isPlayerMounted else { return }
+        isPlayerMounted = true
+        sceneIsActive = scenePhase == .active
         rendererDiagnosticBudget = 8
         isPlaybackLocked = false
         scheduleAutoHide()
@@ -538,23 +614,48 @@ struct KSPlayerView: View {
         volumeObserver.start()
         volumeObserver.refreshOutputVolume(initialVolume, suppressChangesFor: 0.35)
         playbackState.resetForMount()
+        playbackState.setLifecyclePlaybackAllowed(scenePhase != .background)
         networkSpeedSampler.reset()
         currentSpeedText = nil
-        statusObserver.setPlaybackRequested(shouldAutoPlayCurrentSource ?? autoPlayOnEnter)
+        let shouldInitiallyPlay = shouldAutoPlayCurrentSource ?? autoPlayOnEnter
+        playbackState.setInitialPlaybackIntent(shouldInitiallyPlay)
+        if sceneIsActive {
+            statusObserver.setPlaybackRequested(shouldInitiallyPlay)
+        } else if scenePhase == .background {
+            shouldResumeAfterBackground = shouldInitiallyPlay
+            statusObserver.setPlaybackRequested(false)
+            playbackState.requestPlayback(false, layer: coordinator.playerLayer)
+        } else {
+            statusObserver.setPlaybackRequested(shouldInitiallyPlay)
+        }
         statusObserver.observe(networkSpeedSampler.avPlayer(from: coordinator.playerLayer?.player))
         startSpeedSampling()
         handleWaitingChanged(statusObserver.isWaitingForPlayback)
+        if let sourceURL = activeSource.flatMap({ URL(string: $0.url) }) {
+            preparedPlayerURL = nil
+            preparePlayer(for: sourceURL)
+        }
         AppLogger.log("player mount autoPlayOnEnter=\(autoPlayOnEnter) ksAutoPlay=\(KSOptions.isAutoPlay)")
     }
 
     private func handlePlayerDisappear() {
+        isPlayerMounted = false
+        sceneIsActive = false
+        shouldResumeAfterBackground = false
+        hasPausedForBackground = false
+        wasPlayingBeforeInactive = nil
         onFlushProgress()
         videoHealthMonitor.stop()
         frameCapture.cancel()
         showsEpisodes = false
         isPlaybackLocked = false
         activeControlMenu = nil
-        playbackState.cancelPendingPlayback()
+        playbackState.beginMediaTransition()
+        playerReadyProgressTask?.cancel()
+        playerReadyProgressTask = nil
+        playerPreparationTask?.cancel()
+        playerPreparationTask = nil
+        preparedPlayerURL = nil
         cancelTransientGestures()
         hideControlsTask?.cancel()
         hideControlsTask = nil
@@ -604,38 +705,66 @@ struct KSPlayerView: View {
     }
 
     private func handleScenePhaseChanged(_ phase: ScenePhase) {
+        sceneIsActive = phase == .active
+        playbackState.setLifecyclePlaybackAllowed(phase != .background)
         if phase == .active {
             let actual = SystemVolumeController.currentVolume()
             volumeStepNormalizer.reset(to: actual)
             SystemVolumeController.clearPendingProgrammaticWrites()
             volumeObserver.refreshOutputVolume(actual, suppressChangesFor: 0.35)
             isVolumeNormalizationActive = true
+            wasPlayingBeforeInactive = nil
+            hasPausedForBackground = false
+            if shouldResumeAfterBackground {
+                shouldResumeAfterBackground = false
+                statusObserver.setPlaybackRequested(true)
+                playbackState.requestPlayback(true, layer: coordinator.playerLayer)
+            }
+            handleWaitingChanged(statusObserver.isWaitingForPlayback)
             startSpeedSampling()
             if showsControls { scheduleAutoHide() }
-        } else {
-            onFlushProgress()
-            speedSampleTask?.cancel()
-            speedSampleTask = nil
-            videoHealthMonitor.stop()
-            isVolumeNormalizationActive = false
-            volumeStepNormalizer.reset(to: SystemVolumeController.currentVolume())
-            SystemVolumeController.clearPendingProgrammaticWrites()
-            cancelTransientGestures()
-            hideControlsTask?.cancel()
-            hideControlsTask = nil
-            physicalVolumeHUDHideTask?.cancel()
-            physicalVolumeHUDHideTask = nil
-            physicalVolumeHUDActive = false
-            doubleTapSeekHUDHideTask?.cancel()
-            doubleTapSeekHUDHideTask = nil
-            doubleTapSeekFeedback = nil
-            playbackActionHideTask?.cancel()
-            playbackActionHideTask = nil
-            playbackActionFeedback = nil
+            return
         }
+
+        if phase == .inactive {
+            if wasPlayingBeforeInactive == nil {
+                wasPlayingBeforeInactive = playbackState.playbackIntentForLifecycle
+            }
+            handleRebufferTransition(isBuffering: false)
+        } else if phase == .background {
+            if !shouldResumeAfterBackground {
+                shouldResumeAfterBackground = (wasPlayingBeforeInactive ?? false) || playbackState.playbackIntentForLifecycle
+            }
+            wasPlayingBeforeInactive = nil
+            handleRebufferTransition(isBuffering: false)
+        }
+        onFlushProgress()
+        stopSpeedSampling()
+        loadingHUDController.cancel()
+        adaptiveQualityController.clearNotice()
+        if phase == .background && !hasPausedForBackground {
+            hasPausedForBackground = true
+            statusObserver.setPlaybackRequested(false)
+            playbackState.requestPlayback(false, layer: coordinator.playerLayer)
+        }
+        isVolumeNormalizationActive = false
+        volumeStepNormalizer.reset(to: SystemVolumeController.currentVolume())
+        SystemVolumeController.clearPendingProgrammaticWrites()
+        cancelTransientGestures()
+        hideControlsTask?.cancel()
+        hideControlsTask = nil
+        physicalVolumeHUDHideTask?.cancel()
+        physicalVolumeHUDHideTask = nil
+        physicalVolumeHUDActive = false
+        doubleTapSeekHUDHideTask?.cancel()
+        doubleTapSeekHUDHideTask = nil
+        doubleTapSeekFeedback = nil
+        playbackActionHideTask?.cancel()
+        playbackActionHideTask = nil
+        playbackActionFeedback = nil
     }
 
-    /// Snapshots only: background/foreground handling stays owned by KSPlayer.
+    /// Snapshots renderer state only; playback intent is coordinated above.
     private func logPlayerDiagnostics(_ event: String) {
         guard let player = coordinator.playerLayer?.player else {
             AppLogger.log("player renderer event=\(event) engine=none controls=\(showsControls)")
@@ -664,11 +793,17 @@ struct KSPlayerView: View {
     }
 
     private func handleWaitingChanged(_ waiting: Bool) {
+        guard sceneIsActive else {
+            if !waiting { loadingHUDController.update(isWaiting: false) }
+            return
+        }
         if waiting {
+            startSpeedSampling()
             if statusObserver.phase == .buffering {
                 handleRebufferTransition(isBuffering: true)
             }
         } else {
+            if !playbackState.isPlaying { stopSpeedSampling(clearSpeed: true) }
             handleRebufferTransition(isBuffering: false)
         }
         loadingHUDController.update(isWaiting: waiting)
@@ -799,19 +934,32 @@ struct KSPlayerView: View {
     // MARK: - Network speed sampling
 
     private func startSpeedSampling() {
-        speedSampleTask?.cancel()
+        guard sceneIsActive,
+              speedSampleTask == nil,
+              playbackState.isPlaying || statusObserver.isWaitingForPlayback else { return }
         speedSampleTask = Task { @MainActor in
             while !Task.isCancelled {
-                currentSpeedText = networkSpeedSampler.sample(
+                let speedText = networkSpeedSampler.sample(
                     player: coordinator.playerLayer?.player
                 )
+                if currentSpeedText != speedText { currentSpeedText = speedText }
                 videoHealthMonitor.sample(
                     player: coordinator.playerLayer?.player,
                     isPlaying: playbackState.isPlaying,
                     isWaiting: statusObserver.isWaitingForPlayback
                 )
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
+        }
+    }
+
+    private func stopSpeedSampling(clearSpeed: Bool = false) {
+        speedSampleTask?.cancel()
+        speedSampleTask = nil
+        videoHealthMonitor.stop()
+        if clearSpeed {
+            networkSpeedSampler.reset()
+            currentSpeedText = nil
         }
     }
 
@@ -979,20 +1127,44 @@ struct KSPlayerView: View {
         return primarySource()
     }
 
+    private func acceptsPlayerCallback(from player: KSVideoPlayer.Coordinator, generation: Int, url: URL) -> Bool {
+        isPlayerMounted && player === coordinator && generation == playerRebuildGeneration
+            && preparedPlayerURL == url && URL(string: activeSource?.url ?? "") == url
+    }
+
+    /// A saved snapshot is only authoritative until startup recovery finishes.
+    private var positionForMediaTransition: TimeInterval {
+        let saved = playbackResumeSeconds ?? TimeInterval(snapshot.playbackPositionMillis) / 1000
+        let current = coordinator.playerLayer?.player.currentPlaybackTime
+        let reported = pendingSeek.target
+            ?? (playbackState.isRestoringPosition ? saved : nil)
+            ?? current.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+            ?? sliderValue
+        return reported.isFinite ? max(0, reported) : 0
+    }
+
     private func switchPlaybackSource(to source: VideoPlaybackSourceRow, automatically: Bool) {
         guard activeSource?.id != source.id else { return }
-        let reported = pendingSeek.target ?? coordinator.playerLayer?.player.currentPlaybackTime ?? sliderValue
-        let current = reported.isFinite ? max(0, reported) : 0
+        let current = positionForMediaTransition
+        let oldLayer = coordinator.playerLayer
         videoHealthMonitor.stop()
         frameCapture.cancel()
+        playerReadyProgressTask?.cancel()
+        playerReadyProgressTask = nil
         playbackResumeSeconds = current
-        shouldAutoPlayCurrentSource = playbackState.isPlaying
+        shouldAutoPlayCurrentSource = playbackState.playbackIntentForLifecycle
+        coordinator.playerLayer?.pause()
         savedPlaybackRate = coordinator.playbackRate
         selectedSourceID = source.id
+        preparedPlayerURL = nil
         pendingSeekTimeoutTask?.cancel()
         pendingSeekTimeoutTask = nil
         pendingSeek.clear()
         playbackState.beginMediaTransition()
+        playbackState.setInitialPlaybackIntent(shouldAutoPlayCurrentSource ?? false)
+        playerSession.replaceCoordinator()
+        playerRebuildGeneration &+= 1
+        if let url = URL(string: source.url) { preparePlayer(for: url, replacing: oldLayer) }
         statusObserver.resetForNewMedia()
         statusObserver.setPlaybackRequested(shouldAutoPlayCurrentSource ?? false)
         networkSpeedSampler.reset()
@@ -1009,10 +1181,11 @@ struct KSPlayerView: View {
     private func retryPlayback() {
         guard let source = activeSource, let url = URL(string: source.url),
               let layer = coordinator.playerLayer else { return }
-        let reported = pendingSeek.target ?? layer.player.currentPlaybackTime
-        let current = reported.isFinite ? max(0, reported) : 0
+        let current = positionForMediaTransition
         videoHealthMonitor.stop()
         frameCapture.cancel()
+        playerReadyProgressTask?.cancel()
+        playerReadyProgressTask = nil
         playbackResumeSeconds = current
         shouldAutoPlayCurrentSource = true
         savedPlaybackRate = coordinator.playbackRate
@@ -1020,19 +1193,16 @@ struct KSPlayerView: View {
         pendingSeekTimeoutTask = nil
         pendingSeek.clear()
         playbackState.beginMediaTransition()
+        playbackState.setInitialPlaybackIntent(true)
         statusObserver.clearFailure()
         statusObserver.setPlaybackRequested(true)
         networkSpeedSampler.reset()
         adaptiveQualityController.resetForNewSource()
-
-        let options = KSPlayerOptionsFactory.make(
-            resumeSeconds: current,
-            autoPlay: true,
-            playbackRate: savedPlaybackRate,
-            referer: AppDomain.currentHomeURL
-        )
-        layer.set(url: url, options: options)
-        layer.play()
+        layer.pause()
+        playerSession.replaceCoordinator()
+        playerRebuildGeneration &+= 1
+        preparedPlayerURL = nil
+        preparePlayer(for: url, replacing: layer)
         AppLogger.log("player retry source=\(source.label) resume=\(current)")
     }
 
@@ -1213,7 +1383,8 @@ struct KSPlayerView: View {
     }
 
     private func togglePlayPause() {
-        let wasPlaying = playbackState.isPlaying
+        let wasActivelyPlaying = playbackState.isPlaying
+        let wasPlaying = playbackState.playbackIntentForLifecycle
         AppLogger.log("gesture: toggle play/pause was=\(wasPlaying ? "playing" : "paused")")
         playbackActionFeedback = wasPlaying ? "已暂停" : "正在播放"
         playbackActionHideTask?.cancel()
@@ -1224,8 +1395,10 @@ struct KSPlayerView: View {
                 playbackActionFeedback = nil
             }
         }
-        if wasPlaying {
-            if let current = coordinator.playerLayer?.player.currentPlaybackTime, current.isFinite { onProgress(current) }
+        if scenePhase != .active {
+            wasPlayingBeforeInactive = !wasPlaying
+        }
+        if wasActivelyPlaying {
             onFlushProgress()
         }
         statusObserver.setPlaybackRequested(!wasPlaying)
@@ -1274,9 +1447,8 @@ struct KSPlayerView: View {
         }
     }
 
-    /// KSPlayer 一次性全局配置：自动播放 + 后台音频会话（解决审计 P0-L1 的一半）。
+    /// KSPlayer 一次性配置后台音频会话；是否播放由协调器的明确意图决定。
     private static let configureKSPlayerGlobalsOnce: Void = {
-        KSOptions.isAutoPlay = true
         KSOptions.setAudioSession()
     }()
 }

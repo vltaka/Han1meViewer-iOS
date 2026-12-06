@@ -27,9 +27,60 @@ final class OnlineWatchHistoryViewModel: PaginatedViewModel<OnlineWatchHistorySc
 
     private let feature: OnlineWatchHistoryFeature
     private var mutationTask: Task<Void, Never>?
+    private var appliedHistoryRevision = VideoLibraryChangeNotification.onlineWatchHistoryRevision
+    private var requestedHistoryRevision = 0
+    private var requestedRevisionGeneration = 0
+    private var isApplyingHistoryRevision = false
+    private var mutationGeneration = 0
 
     init(feature: OnlineWatchHistoryFeature) {
         self.feature = feature
+    }
+
+    override func load() {
+        requestedHistoryRevision = VideoLibraryChangeNotification.onlineWatchHistoryRevision
+        requestedRevisionGeneration = currentGeneration + 1
+        isApplyingHistoryRevision = true
+        super.load()
+    }
+
+    override func refresh() async {
+        requestedHistoryRevision = VideoLibraryChangeNotification.onlineWatchHistoryRevision
+        requestedRevisionGeneration = currentGeneration + 1
+        isApplyingHistoryRevision = true
+        await super.refresh()
+    }
+
+    override func loadIfNeeded() {
+        let revision = VideoLibraryChangeNotification.onlineWatchHistoryRevision
+        if revision != appliedHistoryRevision {
+            if case .idle = state {
+                load()
+            } else {
+                Task { await refreshIfHistoryChanged() }
+            }
+            return
+        }
+        super.loadIfNeeded()
+    }
+
+    func refreshIfHistoryChanged() async {
+        let revision = VideoLibraryChangeNotification.onlineWatchHistoryRevision
+        guard revision != appliedHistoryRevision else { return }
+        if isApplyingHistoryRevision,
+           requestedHistoryRevision == revision,
+           requestedRevisionGeneration == currentGeneration { return }
+        if case .idle = state {
+            load()
+        } else {
+            await refresh()
+        }
+    }
+
+    private func markHistoryRevisionApplied(for generation: Int, page: Int32) {
+        guard page == 1, generation == requestedRevisionGeneration,
+              case .loaded(let snapshot) = state, snapshot.loadMoreError == nil else { return }
+        appliedHistoryRevision = max(appliedHistoryRevision, requestedHistoryRevision)
     }
 
     func changeSortMode(_ mode: SortMode) {
@@ -41,15 +92,21 @@ final class OnlineWatchHistoryViewModel: PaginatedViewModel<OnlineWatchHistorySc
     func delete(at offsets: IndexSet) {
         guard case .loaded(let snapshot) = state else { return }
 
+        cancelLoading()
+        isApplyingHistoryRevision = false
         let videoCodes = offsets.map { snapshot.videos[$0].videoCode }
         state = .loaded(snapshot.removing(videoCodes: videoCodes))
         actionErrorMessage = nil
 
         let feature = feature
         let csrfToken = snapshot.csrfToken
-        mutationTask?.cancel()
+        mutationGeneration &+= 1
+        let generation = mutationGeneration
+        let previousMutation = mutationTask
         mutationTask = Task { [weak self] in
             guard let self else { return }
+            await previousMutation?.value
+            guard !Task.isCancelled else { return }
             do {
                 try await withThrowingTaskGroup(of: Void.self) { group in
                     for videoCode in videoCodes {
@@ -59,16 +116,26 @@ final class OnlineWatchHistoryViewModel: PaginatedViewModel<OnlineWatchHistorySc
                     }
                     try await group.waitForAll()
                 }
+                VideoLibraryChangeNotification.postOnlineWatchHistoryChange(source: self)
+                guard generation == mutationGeneration else { return }
+                await refresh()
             } catch {
+                VideoLibraryChangeNotification.postOnlineWatchHistoryChange(source: self)
+                guard generation == mutationGeneration else { return }
                 CloudflareChallengeCenter.requestChallengeIfNeeded(for: error)
                 actionErrorMessage = ErrorMessage.userFriendly(error)
-                load()
+                await refresh()
             }
         }
     }
 
     override func executeLoad(page: Int32, appendingTo existingSnapshot: OnlineWatchHistoryScreenSnapshot?, generation: Int) async {
         do {
+            defer {
+                if page == 1 && generation == requestedRevisionGeneration {
+                    isApplyingHistoryRevision = false
+                }
+            }
             let snapshot: OnlineWatchHistorySnapshot
             switch sortMode {
             case .latest:
@@ -87,6 +154,7 @@ final class OnlineWatchHistoryViewModel: PaginatedViewModel<OnlineWatchHistorySc
 
             let screenSnapshot = OnlineWatchHistoryScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
             applyLoadResult(screenSnapshot)
+            markHistoryRevisionApplied(for: generation, page: page)
         } catch is CancellationError {
             return
         } catch {

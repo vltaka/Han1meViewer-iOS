@@ -721,6 +721,7 @@ struct SettingsView: View {
             resultMessage = String(localized: "搜索历史已清除。")
         case .clearWatchHistory:
             _ = environment.watchHistoryFeature().clear()
+            VideoLibraryChangeNotification.postLocalWatchHistoryChange()
             resultMessage = String(localized: "本地观看历史已清除。")
         case .clearCache:
             let oldSize = cacheSizeText

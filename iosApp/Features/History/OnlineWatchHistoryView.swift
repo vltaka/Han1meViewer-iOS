@@ -41,6 +41,13 @@ struct OnlineWatchHistoryView: View {
         .task {
             viewModel.loadIfNeeded()
         }
+        .onAppear {
+            Task { await viewModel.refreshIfHistoryChanged() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: VideoLibraryChangeNotification.onlineWatchHistory)) { notification in
+            if let source = notification.object as? OnlineWatchHistoryViewModel, source === viewModel { return }
+            Task { await viewModel.refreshIfHistoryChanged() }
+        }
         .onDisappear {
             if hideTabBarWhenShown { viewModel.cancelLoading() }
         }
