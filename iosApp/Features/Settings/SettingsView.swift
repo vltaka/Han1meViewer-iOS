@@ -323,19 +323,28 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 6) {
+                let scaleRange = componentScaleRange
                 HStack {
                     Text("播放器组件大小")
                     Spacer()
-                    Text("\(Int((KSPlayerControlSizing.normalized(playerControlScale, range: componentScaleRange) * 100).rounded()))%")
+                    Text("\(Int((KSPlayerControlSizing.normalized(playerControlScale, range: scaleRange) * 100).rounded()))%")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                Slider(value: normalizedPlayerScale($playerControlScale, range: componentScaleRange), in: componentScaleRange, step: 0.05)
-                    .accessibilityLabel("播放器组件大小")
-                HStack {
-                    Text("较小").font(.caption2).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("较大").font(.caption2).foregroundStyle(.secondary)
+                // Small inline players can have only one fitting size (75%).
+                // Do not initialize a stepped Slider with identical bounds.
+                if scaleRange.lowerBound < scaleRange.upperBound {
+                    Slider(value: normalizedPlayerScale($playerControlScale, range: scaleRange), in: scaleRange, step: 0.05)
+                        .accessibilityLabel("播放器组件大小")
+                    HStack {
+                        Text("较小").font(.caption2).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("较大").font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("当前播放空间不足以继续放大组件。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 

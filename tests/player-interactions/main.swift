@@ -84,6 +84,16 @@ let phoneViewport = KSPlayerControlViewport(width: 343, height: 193, isFullscree
 let phoneLayout = phoneViewport.layout(component: 20, transport: 3, showsSkipButtons: true, lockPosition: .bottomLeft)
 expect(phoneLayout.componentScaleRange.upperBound < tabletLayout.componentScaleRange.upperBound, "small inline player has a lower component ceiling")
 expect(phoneLayout.transportScale < 3, "inline player caps rendering without changing the stored 300% preference")
+expect(phoneLayout.componentScaleRange == (0.75...0.75),
+       "short phone player can legitimately have one fitting size, which settings must not pass to a stepped slider")
+expect(phoneLayout.componentScale == 0.75, "fixed-range phone layout still clamps the rendered component size")
+let cachedPhoneViewport = KSPlayerControlViewport.decode(phoneViewport.encoded)
+expect(cachedPhoneViewport == phoneViewport, "phone viewport survives storage before opening settings")
+let cachedPhoneLayout = cachedPhoneViewport?.layout(component: 1, transport: 3, showsSkipButtons: true, lockPosition: .bottomLeft)
+expect(cachedPhoneLayout?.componentScaleRange == phoneLayout.componentScaleRange,
+       "reopening settings with cached phone geometry preserves the fixed range")
+expect(componentRange.lowerBound < componentRange.upperBound,
+       "roomy tablet player retains an adjustable component range")
 expect(KSPlayerControlViewport.decode(tabletViewport.encoded) == tabletViewport, "settings and the player exchange the same geometry")
 expect(KSPlayerControlViewport.decode("invalid") == nil, "invalid cached geometry is ignored")
 let singleButtonViewport = KSPlayerControlViewport(width: 300, height: 500, isFullscreen: true, hasQuality: false, hasEpisodes: false)

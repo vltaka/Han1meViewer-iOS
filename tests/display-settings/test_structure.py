@@ -250,6 +250,17 @@ class DisplaySettingsContracts(unittest.TestCase):
                 else:
                     self.assertIn("last?.id", grid)
 
+    def test_settings_only_constructs_component_slider_for_an_adjustable_range(self):
+        text = source("Features/Settings/SettingsView.swift")
+        section = body(text, "private var playbackSettingsSection:")
+        control = section[section.index('Text("播放器组件大小")'):section.index("if playerTransportPosition ==")]
+        adjustable = body(control, "if scaleRange.lowerBound < scaleRange.upperBound")
+        self.assertIn("let scaleRange = componentScaleRange", section)
+        slider = "Slider(value: normalizedPlayerScale($playerControlScale, range: scaleRange), in: scaleRange, step: 0.05)"
+        self.assertEqual(control.count("Slider("), 1)
+        self.assertIn(slider, adjustable)
+        self.assertIn('Text("当前播放空间不足以继续放大组件。")', control)
+
     def test_tag_grid_reads_independent_columns_and_ratio(self):
         text = source("Features/Search/ArtistVideosView.swift")
         self.assertIn("@AppStorage(VideoCoverSizing.tagResultsAspectRatioKey)", text)
