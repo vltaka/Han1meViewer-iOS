@@ -93,7 +93,6 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
         state = .loaded(snapshot.removing(videoCodes: videoCodes))
         actionErrorMessage = nil
 
-        let removeVideo = removeVideo
         mutationGeneration &+= 1
         let generation = mutationGeneration
         let previousMutation = mutationTask
