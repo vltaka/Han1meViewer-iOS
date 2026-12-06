@@ -661,7 +661,7 @@ struct KSPlayerView: View {
             preparedPlayerURL = nil
             preparePlayer(for: sourceURL)
         }
-        AppLogger.log("player mount autoPlayOnEnter=\(autoPlayOnEnter) ksAutoPlay=\(KSOptions.isAutoPlay)")
+        AppLogger.log("player mount autoPlayOnEnter=\(autoPlayOnEnter) ksAutoPlay=\(KSOptions.isAutoPlay) probe=off")
     }
 
     private func handlePlayerDisappear() {
@@ -973,11 +973,8 @@ struct KSPlayerView: View {
                     player: coordinator.playerLayer?.player
                 )
                 if currentSpeedText != speedText { currentSpeedText = speedText }
-                videoHealthMonitor.sample(
-                    player: coordinator.playerLayer?.player,
-                    isPlaying: playbackState.isPlaying,
-                    isWaiting: statusObserver.isWaitingForPlayback
-                )
+                // Auxiliary frame probing is disabled: output attachment/removal
+                // closely preceded the observed playback-clock jumps.
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
