@@ -33,6 +33,12 @@ final class AVPlayerStatusObserver: ObservableObject {
     private var loadedRangesObservation: NSKeyValueObservation?
     private weak var observed: AVPlayer?
     private var itemNotifications: [NSObjectProtocol] = []
+    // Diagnostic bookkeeping is deliberately unpublished: it must not refresh
+    // the SwiftUI view or influence the playback state machine.
+    private var lastClockLogAt = -Double.infinity
+    private var lastClockItem: ObjectIdentifier?
+    private var lastRawClock: TimeInterval?
+    private var lastReportedClock: TimeInterval?
 
     func resetForNewMedia() {
         ksState = .initialized
@@ -73,8 +79,14 @@ final class AVPlayerStatusObserver: ObservableObject {
     /// valid for KSMEPlayer; in that case KSPlayer state still drives the HUD.
     func observe(_ player: AVPlayer?) {
         if observed === player { return }
+        AppLogger.log("player trace event=unbind \(KSPlayerPlaybackDiagnostics.clock(observed))")
         invalidateAVObservations()
         observed = player
+        lastClockLogAt = -Double.infinity
+        lastClockItem = nil
+        lastRawClock = nil
+        lastReportedClock = nil
+        AppLogger.log("player trace event=bind \(KSPlayerPlaybackDiagnostics.clock(player))")
 
         guard let player else {
             itemStatus = .unknown
@@ -83,8 +95,20 @@ final class AVPlayerStatusObserver: ObservableObject {
             return
         }
 
-        timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.recomputePhase() }
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
+            let eventUptime = ProcessInfo.processInfo.systemUptime
+            let eventRawTime = player.currentTime().seconds
+            let eventStatus = player.timeControlStatus.rawValue
+            Task { @MainActor [weak self, weak player] in
+                if let self, let player {
+                    AppLogger.log(
+                        "player trace event=tc at=\(String(format: "%.3f", eventUptime)) " +
+                        "eventraw=\(eventRawTime) eventtc=\(eventStatus) live=\(self.observed === player) " +
+                        KSPlayerPlaybackDiagnostics.clock(player)
+                    )
+                }
+                self?.recomputePhase()
+            }
         }
         currentItemObservation = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
@@ -106,6 +130,32 @@ final class AVPlayerStatusObserver: ObservableObject {
         recomputeBufferedFraction(fallbackBufferedUntil: fallbackBufferedUntil)
     }
 
+    /// Reuse KSPlayer's existing progress callbacks instead of installing a new
+    /// timer. Log at most once a second, plus any observed backward clock step.
+    func recordProgressClock(engine: MediaPlayerProtocol?, reported: TimeInterval) {
+        guard AppLogger.isEnabled,
+              let av = engine as? KSAVPlayer,
+              let item = av.player.currentItem else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let raw = av.player.currentTime().seconds
+        let itemID = ObjectIdentifier(item)
+        let sameItem = lastClockItem == itemID
+        let oldRaw = sameItem ? lastRawClock : nil
+        let oldReported = sameItem ? lastReportedClock : nil
+        let backwards = (oldRaw.map { raw.isFinite && $0.isFinite && raw < $0 - 0.2 } ?? false)
+            || (oldReported.map { reported.isFinite && $0.isFinite && reported < $0 - 0.2 } ?? false)
+        lastClockItem = itemID
+        lastRawClock = raw
+        lastReportedClock = reported
+        guard !sameItem || backwards || now - lastClockLogAt >= 1 else { return }
+        lastClockLogAt = now
+        AppLogger.log(
+            "player trace event=progress back=\(backwards) cb=\(reported) sample=\(raw) " +
+            "prevraw=\(oldRaw ?? .nan) prevcb=\(oldReported ?? .nan) " +
+            KSPlayerPlaybackDiagnostics.snapshot(engine)
+        )
+    }
+
     private func attachItemObservations() {
         removeItemNotifications()
         itemStatusObservation?.invalidate()
@@ -120,6 +170,25 @@ final class AVPlayerStatusObserver: ObservableObject {
             return
         }
 
+        AppLogger.log("player trace event=item-bind \(KSPlayerPlaybackDiagnostics.clock(observed, item: item))")
+        // A jump notification proves a timeline discontinuity, not its cause.
+        // Keep this listener log-only; it must not seek, restart, or recompute HUD state.
+        itemNotifications.append(NotificationCenter.default.addObserver(
+            forName: Notification.Name.AVPlayerItemTimeJumped, object: item, queue: .main
+        ) { [weak self, weak item, weak player = self.observed] _ in
+            let eventUptime = ProcessInfo.processInfo.systemUptime
+            let eventItemTime = item?.currentTime().seconds ?? .nan
+            let eventRawTime = player?.currentTime().seconds ?? .nan
+            Task { @MainActor [weak self, weak item, weak player] in
+                guard let self, let item else { return }
+                AppLogger.log(
+                    "player trace event=jump at=\(String(format: "%.3f", eventUptime)) " +
+                    "eventraw=\(eventRawTime) eventitem=\(eventItemTime) " +
+                    "live=\(self.observed === player && player?.currentItem === item) " +
+                    KSPlayerPlaybackDiagnostics.clock(player, item: item)
+                )
+            }
+        })
         itemStatus = item.status
         loadedRanges = item.loadedTimeRanges.map(\.timeRangeValue)
         for (name, label) in [

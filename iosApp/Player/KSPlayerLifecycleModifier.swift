@@ -39,7 +39,7 @@ struct KSPlayerLifecycleModifier: ViewModifier {
                 onAudioRouteChanged()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
-                logLifecycle("screen-capture-change")
+                logLifecycle("capture")
             }
     }
 

@@ -366,6 +366,10 @@ struct KSPlayerControlsOverlay: View {
                 allowsTapSeeking: allowsTapSeeking,
                 scale: scale,
                 onEditingChanged: { editing in
+                    AppLogger.log(
+                        "player gesture src=slider edit=\(editing) wasedit=\(isSliderEditing) preview=\(sliderValue) " +
+                        KSPlayerPlaybackDiagnostics.snapshot(coordinator.playerLayer?.player)
+                    )
                     dismissPopupMenu()
                     if editing {
                         isSliderEditing = true
@@ -587,6 +591,7 @@ private struct KSPlayerBufferedSlider: View {
                     let fraction = min(max((tap.location.x - horizontalInset) / usableWidth, 0), 1)
                     value = range.lowerBound
                         + TimeInterval(fraction) * (range.upperBound - range.lowerBound)
+                    AppLogger.log("player gesture src=slider-tap preview=\(value)")
                     onEditingChanged(false)
                 }
         )

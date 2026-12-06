@@ -67,6 +67,16 @@ private func runLoggerExportBehaviorTests() async throws {
     // These writes and snapshot request are queued in order on the production
     // logger queue, so the first snapshot must include every prior breadcrumb.
     AppLogger.log("queued-before-export")
+    // Include full-width object identities: diagnostic breadcrumbs must survive
+    // both write-time and export-time redaction without weakening secret rules.
+    let playbackTrace = [
+        "player trace event=progress diag=v1 up=123456.789 av=0x123456789abcdef0 item=0x223456789abcdef0 raw=22.125 itemt=22.125 wrap=24.5 cb=24.5",
+        "player seek kind=user stage=req src=double-tap gen=42 lyr=0x323456789abcdef0 target=22.0",
+        "player seek kind=resume stage=done attempt=2 ok=false live=false",
+        "player output event=add-pre oid=0x423456789abcdef0 rnd=0x523456789abcdef0",
+        "player lifecycle event=capture scene=inactive"
+    ]
+    for line in playbackTrace { AppLogger.log(line) }
     AppLogger.log("Authorization: Bearer very-private authorization value")
     AppLogger.log("Cookie: session=private-cookie-value; another=private-cookie-two")
     AppLogger.log("account=viewer@example.com url=https://private.example/video?token=private-video-token-123456")
@@ -98,6 +108,9 @@ private func runLoggerExportBehaviorTests() async throws {
     try expect(contents.contains("===== app.log ====="), "Export must include the current log")
     try expect(contents.contains("queued-before-export"), "Serial queue must flush earlier writes before snapshot")
     try expect(contents.contains("queued-after-rotation"), "Snapshot must include the latest current log")
+    for line in playbackTrace {
+        try expect(contents.contains(line), "Export must preserve non-secret playback diagnostics: \(line)")
+    }
 
     guard let firstMarker = contents.range(of: "queued-before-export"),
           let secondMarker = contents.range(of: "roll-A-start"),

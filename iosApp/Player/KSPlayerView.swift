@@ -369,6 +369,7 @@ struct KSPlayerView: View {
     // MARK: - Playback coordination
 
     private func handlePlaybackProgress(current: TimeInterval, total: TimeInterval) {
+        statusObserver.recordProgressClock(engine: coordinator.playerLayer?.player, reported: current)
         guard coordinator.playerLayer?.state != .playedToTheEnd else { return }
         let boundedCurrent = current.isFinite ? max(0, current) : 0
         let hadPendingSeek = pendingSeek.target != nil
@@ -408,12 +409,17 @@ struct KSPlayerView: View {
     }
 
     private func commitSeek(to requestedTarget: TimeInterval) {
+        commitSeek(to: requestedTarget, source: "slider")
+    }
+
+    private func commitSeek(to requestedTarget: TimeInterval, source: String) {
         let total = max(TimeInterval(coordinator.timemodel.totalTime), 0)
         guard total > 0, requestedTarget.isFinite, let layer = coordinator.playerLayer else { return }
         let target = min(max(requestedTarget, 0), total)
         if let lastSeekCommitTarget,
            abs(lastSeekCommitTarget - target) < 0.05,
            Date().timeIntervalSince(lastSeekCommitAt) < 0.18 {
+            AppLogger.log("player seek kind=user stage=dedup src=\(source) target=\(target) \(KSPlayerPlaybackDiagnostics.snapshot(layer.player))")
             return
         }
         videoHealthMonitor.resetGracePeriod()
@@ -423,10 +429,25 @@ struct KSPlayerView: View {
         pendingSeekTimeoutTask?.cancel()
         pendingSeek.begin(target)
         let generation = pendingSeek.generation
+        AppLogger.log(
+            "player seek kind=user stage=req src=\(source) gen=\(generation) " +
+            "lyr=\(KSPlayerPlaybackDiagnostics.objectID(layer)) target=\(target) asked=\(requestedTarget) " +
+            "ui=\(coordinator.timemodel.currentTime) preview=\(sliderValue) scene=\(scenePhase) " +
+            KSPlayerPlaybackDiagnostics.snapshot(layer.player)
+        )
         sliderValue = target
         isSliderEditing = false
-        layer.seek(time: target, autoPlay: false) { _ in
+        layer.seek(time: target, autoPlay: false) { finished in
+            let eventUptime = ProcessInfo.processInfo.systemUptime
             Task { @MainActor in
+                let live = isPlayerMounted && coordinator.playerLayer === layer
+                    && pendingSeek.generation == generation
+                AppLogger.log(
+                    "player seek kind=user stage=done src=\(source) gen=\(generation) " +
+                    "at=\(String(format: "%.3f", eventUptime)) ok=\(finished) live=\(live) " +
+                    "lyr=\(KSPlayerPlaybackDiagnostics.objectID(layer)) target=\(target) " +
+                    KSPlayerPlaybackDiagnostics.snapshot(layer.player)
+                )
                 guard isPlayerMounted, coordinator.playerLayer === layer,
                       pendingSeek.generation == generation else { return }
                 playbackState.completeUserSeek(layer: layer)
@@ -437,6 +458,11 @@ struct KSPlayerView: View {
             guard !Task.isCancelled,
                   pendingSeek.generation == generation,
                   pendingSeek.target == target else { return }
+            AppLogger.log(
+                "player seek kind=user stage=timeout src=\(source) gen=\(generation) " +
+                "lyr=\(KSPlayerPlaybackDiagnostics.objectID(layer)) target=\(target) " +
+                KSPlayerPlaybackDiagnostics.snapshot(layer.player)
+            )
             playbackState.completeUserSeek(layer: layer)
             pendingSeek.clear()
             pendingSeekTimeoutTask = nil
@@ -551,7 +577,7 @@ struct KSPlayerView: View {
         let requestedDelta = reverseDoubleTapSeeking ? -conventionalDelta : conventionalDelta
         let target = min(max(current + requestedDelta, 0), total)
 
-        commitSeek(to: target)
+        commitSeek(to: target, source: "double-tap")
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
             doubleTapSeekFeedback = KSPlayerSeekFeedback(
                 delta: target - current,
@@ -767,27 +793,31 @@ struct KSPlayerView: View {
     /// Snapshots renderer state only; playback intent is coordinated above.
     private func logPlayerDiagnostics(_ event: String) {
         guard let player = coordinator.playerLayer?.player else {
-            AppLogger.log("player renderer event=\(event) engine=none controls=\(showsControls)")
+            AppLogger.log("player renderer event=\(event) engine=none controls=\(showsControls) \(KSPlayerPlaybackDiagnostics.snapshot(nil))")
             return
         }
         let playbackTime = player.currentPlaybackTime
         let controls = showsControls
+        let trace = "\(KSPlayerPlaybackDiagnostics.snapshot(player)) " +
+            "lyr=\(KSPlayerPlaybackDiagnostics.objectID(coordinator.playerLayer)) " +
+            "ui=\(coordinator.timemodel.currentTime) preview=\(sliderValue) edit=\(isSliderEditing) " +
+            "pending=\(pendingSeek.target ?? .nan) gen=\(pendingSeek.generation)"
         if let avPlayer = player as? KSAVPlayer {
             let renderer = avPlayer.playerLayer
             AppLogger.log(
-                "player renderer event=\(event) engine=av " +
+                "player renderer event=\(event) engine=av rnd=\(KSPlayerPlaybackDiagnostics.objectID(renderer)) " +
                     "attached=\(renderer.player === avPlayer.player) ready=\(renderer.isReadyForDisplay) " +
                     "inWindow=\(avPlayer.view?.window != nil) " +
                     "bounds=\(renderer.bounds.width)x\(renderer.bounds.height) " +
                     "video=\(renderer.videoRect.width)x\(renderer.videoRect.height) " +
                     "rate=\(avPlayer.player.rate) timeControl=\(avPlayer.player.timeControlStatus.rawValue) " +
                     "itemStatus=\(avPlayer.player.currentItem?.status.rawValue ?? -1) " +
-                    "time=\(playbackTime) controls=\(controls)"
+                    "time=\(playbackTime) controls=\(controls) \(trace)"
             )
         } else {
             AppLogger.log(
                 "player renderer event=\(event) engine=other ready=\(player.isReadyToPlay) " +
-                    "time=\(playbackTime) controls=\(controls)"
+                    "time=\(playbackTime) controls=\(controls) \(trace)"
             )
         }
     }
@@ -1069,7 +1099,7 @@ struct KSPlayerView: View {
     private func skipPlayback(_ delta: TimeInterval) {
         guard !isPlaybackLocked else { return }
         let current = pendingSeek.target ?? coordinator.playerLayer?.player.currentPlaybackTime ?? sliderValue
-        commitSeek(to: current + delta)
+        commitSeek(to: current + delta, source: "skip")
     }
 
     private func captureFrame() {
@@ -1374,7 +1404,7 @@ struct KSPlayerView: View {
 
     private func handleSwipeEnded() {
         if dragState == .seek {
-            commitSeek(to: dragTargetProgressSeconds)
+            commitSeek(to: dragTargetProgressSeconds, source: "swipe")
         }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
             dragState = .none

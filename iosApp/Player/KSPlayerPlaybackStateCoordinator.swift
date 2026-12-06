@@ -198,6 +198,7 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
             resumeSeekAttemptID &+= 1
             let attemptID = resumeSeekAttemptID
             let generation = mediaGeneration
+            Self.logResumeSeek("req", target: target, layer: layer, attemptID: attemptID, generation: generation)
             scheduleResumeSeekRetry(
                 after: 3_000_000_000,
                 target: target,
@@ -208,7 +209,15 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
                 onProgress: onProgress
             )
             layer.seek(time: target, autoPlay: false) { [weak self, weak layer] finished in
+                let eventUptime = ProcessInfo.processInfo.systemUptime
                 Task { @MainActor [weak self, weak layer] in
+                    Self.logResumeSeek(
+                        "done", target: target, layer: layer, attemptID: attemptID, generation: generation,
+                        finished: finished,
+                        live: self?.mediaGeneration == generation && self?.resumeSeekAttemptID == attemptID
+                            && self?.hasReachedStartPlayTime == false,
+                        eventUptime: eventUptime
+                    )
                     guard let self, let layer,
                           self.mediaGeneration == generation,
                           self.resumeSeekAttemptID == attemptID,
@@ -249,6 +258,29 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
         }
     }
 
+    // Keep this breadcrumb Foundation-only: the coordinator is also compiled
+    // against a small KSPlayer stub by the standalone playback-state tests.
+    private static func logResumeSeek(
+        _ stage: String,
+        target: TimeInterval,
+        layer: KSPlayerLayer?,
+        attemptID: Int,
+        generation: Int,
+        finished: Bool? = nil,
+        live: Bool = true,
+        eventUptime: TimeInterval? = nil
+    ) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let layerID = layer.map { "0x" + String(UInt(bitPattern: ObjectIdentifier($0)), radix: 16) } ?? "none"
+        let result = finished.map { $0 ? "true" : "false" } ?? "na"
+        AppLogger.log(
+            "player seek kind=resume stage=\(stage) diag=v1 gen=\(generation) attempt=\(attemptID) " +
+            "lyr=\(layerID) target=\(target) wrap=\(layer?.player.currentPlaybackTime ?? .nan) " +
+            "ok=\(result) live=\(live) at=\(String(format: "%.3f", eventUptime ?? now)) " +
+            "up=\(String(format: "%.3f", now))"
+        )
+    }
+
     private func scheduleResumeSeekRetry(
         after delay: UInt64,
         target: TimeInterval,
@@ -265,6 +297,10 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
                   self.mediaGeneration == generation,
                   self.resumeSeekAttemptID == attemptID,
                   !self.hasReachedStartPlayTime else { return }
+            Self.logResumeSeek(
+                delay == 3_000_000_000 ? "timeout" : "retry",
+                target: target, layer: layer, attemptID: attemptID, generation: generation
+            )
             self.resumeSeekRetryTask = nil
             if self.resumeSeekAttempts < 2 {
                 self.hasAppliedResumeSeek = false
