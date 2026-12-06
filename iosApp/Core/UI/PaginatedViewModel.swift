@@ -5,7 +5,13 @@ protocol PaginatedSnapshot {
     var hasNext: Bool { get }
     var loadMoreError: String? { get }
     var lastItemID: String? { get }
+    var loadMoreTriggerIDs: [String] { get }
     func withLoadMoreError(_ message: String) -> Self
+}
+
+extension PaginatedSnapshot {
+    // Screens opt into prefetching; existing screens still wait for the last row.
+    var loadMoreTriggerIDs: [String] { lastItemID.map { [$0] } ?? [] }
 }
 
 @MainActor
@@ -68,7 +74,7 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     func loadMoreIfNeeded(currentItemID: String?) {
         guard hasNextPage, !state.isLoading else { return }
         guard case .loaded(let snapshot) = state else { return }
-        guard snapshot.lastItemID == currentItemID else { return }
+        guard let currentItemID, snapshot.loadMoreTriggerIDs.contains(currentItemID) else { return }
 
         let nextPage = currentPage + 1
         let generation = requestGeneration

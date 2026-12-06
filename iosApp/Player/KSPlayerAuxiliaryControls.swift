@@ -222,7 +222,7 @@ struct KSPlayerEpisodesDrawer: View {
             if selected { onDismiss() } else { onSelect(video.videoCode) }
         } label: {
             HStack(spacing: 10) {
-                CachedRemoteImage(urlString: video.coverUrl)
+                CachedRemoteImage(urlString: video.coverUrl, resizeWidth: coverWidth)
                     .frame(width: coverWidth, height: coverHeight)
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

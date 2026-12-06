@@ -23,6 +23,9 @@ enum AppLogger {
     private static let maxFileBytes = 512 * 1024            // 512 KB per file
     private static let maxRollCount = 2                     // keep app.log + two rolled files
     private static let retention: TimeInterval = 7 * 24 * 3600 // 7 days
+    private static let pruneInterval: TimeInterval = 10 * 60
+    // Accessed only on the logger queue; no maintenance timer is needed.
+    private static var lastPruneUptime: TimeInterval?
 
     private static let queue = DispatchQueue(label: "com.han1meviewer.applogger")
     private static let isoFormatter: ISO8601DateFormatter = {
@@ -36,17 +39,19 @@ enum AppLogger {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
     }
 
-    /// Records one breadcrumb. No-op when logging is disabled.
-    static func log(_ message: String) {
+    /// Evaluate the message only when enabled, on the caller's original thread
+    /// so actor-isolated player snapshots are never moved onto the file queue.
+    static func log(_ message: @autoclosure () -> String) {
         guard isEnabled else { return }
         let timestamp = Date()
+        let resolvedMessage = message()
         queue.async {
             // Recheck on the serial queue so disabling logging also drops
             // breadcrumbs that were queued just before the setting changed.
             guard isEnabled else { return }
-            let line = "[\(isoFormatter.string(from: timestamp))] \(redact(message))\n"
-            appendAndRotate(line)
+            let line = "[\(isoFormatter.string(from: timestamp))] \(redact(resolvedMessage))\n"
             pruneOldFiles()
+            appendAndRotate(line)
         }
     }
 
@@ -77,7 +82,7 @@ enum AppLogger {
     /// the snapshot is read, without blocking the main thread.
     static func prepareExportFile(completion: @escaping (URL?) -> Void) {
         queue.async {
-            pruneOldFiles()
+            pruneOldFiles(force: true)
             let fileManager = FileManager.default
             let orderedURLs = (0...maxRollCount).reversed().map { index in
                 index == 0 ? currentFileURL : rolledFileURL(index)
@@ -181,7 +186,10 @@ enum AppLogger {
         }
     }
 
-    private static func pruneOldFiles() {
+    private static func pruneOldFiles(force: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if !force, let lastPruneUptime, now - lastPruneUptime < pruneInterval { return }
+        lastPruneUptime = now
         let dir = logsDirectory()
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: dir,

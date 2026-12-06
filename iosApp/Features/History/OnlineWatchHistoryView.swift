@@ -167,11 +167,7 @@ struct OnlineWatchHistoryView: View {
                                 resizeWidth: coverResizeWidth
                             )
                         }
-                        .onAppear {
-                            if video.id == snapshot.videos.last?.id {
-                                viewModel.loadMoreIfNeeded(currentItemID: video.id)
-                            }
-                        }
+                        .onAppear { viewModel.loadMoreIfNeeded(currentItemID: video.id) }
                         .deleteDisabled(isLoadingMore)
                     }
                     .onDelete(perform: viewModel.delete)
@@ -223,11 +219,7 @@ struct OnlineWatchHistoryView: View {
                                 }
                                 .disabled(isLoadingMore)
                             }
-                            .onAppear {
-                                if video.id == snapshot.videos.last?.id {
-                                    viewModel.loadMoreIfNeeded(currentItemID: video.id)
-                                }
-                            }
+                            .onAppear { viewModel.loadMoreIfNeeded(currentItemID: video.id) }
                         }
                     }
                     footer(snapshot: snapshot, isLoadingMore: isLoadingMore)

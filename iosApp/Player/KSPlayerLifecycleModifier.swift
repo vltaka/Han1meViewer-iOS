@@ -50,6 +50,7 @@ struct KSPlayerLifecycleModifier: ViewModifier {
     }
 
     private func logLifecycle(_ event: String) {
+        guard AppLogger.isEnabled else { return }
         AppLogger.log(
             "player lifecycle event=\(event) scene=\(scenePhase) captured=\(isScreenCaptured) " +
                 "playing=\(isPlaying) waiting=\(isWaitingForPlayback)"

@@ -165,6 +165,7 @@ struct UserVideoListScreenSnapshot: PaginatedSnapshot {
     let loadMoreError: String?
 
     var lastItemID: String? { videos.last?.id }
+    var loadMoreTriggerIDs: [String] { videos.suffix(6).map(\.id) }
 
     init(_ snapshot: UserVideoListSnapshot, appendingTo existingSnapshot: UserVideoListScreenSnapshot? = nil) {
         page = snapshot.page

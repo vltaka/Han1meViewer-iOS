@@ -438,16 +438,17 @@ struct KSPlayerView: View {
         sliderValue = target
         isSliderEditing = false
         layer.seek(time: target, autoPlay: false) { finished in
-            let eventUptime = ProcessInfo.processInfo.systemUptime
+            let eventUptime = AppLogger.isEnabled ? ProcessInfo.processInfo.systemUptime : nil
             Task { @MainActor in
-                let live = isPlayerMounted && coordinator.playerLayer === layer
-                    && pendingSeek.generation == generation
-                AppLogger.log(
-                    "player seek kind=user stage=done src=\(source) gen=\(generation) " +
-                    "at=\(String(format: "%.3f", eventUptime)) ok=\(finished) live=\(live) " +
-                    "lyr=\(KSPlayerPlaybackDiagnostics.objectID(layer)) target=\(target) " +
-                    KSPlayerPlaybackDiagnostics.snapshot(layer.player)
-                )
+                if let eventUptime {
+                    AppLogger.log(
+                        "player seek kind=user stage=done src=\(source) gen=\(generation) " +
+                        "at=\(String(format: "%.3f", eventUptime)) ok=\(finished) " +
+                        "live=\(isPlayerMounted && coordinator.playerLayer === layer && pendingSeek.generation == generation) " +
+                        "lyr=\(KSPlayerPlaybackDiagnostics.objectID(layer)) target=\(target) " +
+                        KSPlayerPlaybackDiagnostics.snapshot(layer.player)
+                    )
+                }
                 guard isPlayerMounted, coordinator.playerLayer === layer,
                       pendingSeek.generation == generation else { return }
                 playbackState.completeUserSeek(layer: layer)
@@ -792,6 +793,7 @@ struct KSPlayerView: View {
 
     /// Snapshots renderer state only; playback intent is coordinated above.
     private func logPlayerDiagnostics(_ event: String) {
+        guard AppLogger.isEnabled else { return }
         guard let player = coordinator.playerLayer?.player else {
             AppLogger.log("player renderer event=\(event) engine=none controls=\(showsControls) \(KSPlayerPlaybackDiagnostics.snapshot(nil))")
             return

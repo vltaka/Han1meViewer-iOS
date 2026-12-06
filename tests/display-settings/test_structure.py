@@ -231,19 +231,24 @@ class DisplaySettingsContracts(unittest.TestCase):
         self.assertIn(".deleteDisabled(viewModel.state.isLoading)", body(lists, "private func videoRows("))
         self.assertIn(".disabled(viewModel.state.isLoading)", body(lists, "private func grid("))
 
-    def test_paged_grids_remain_lazy_and_have_last_item_guards(self):
-        for path, declaration in (
-            ("Features/Search/SearchView.swift", "private func resultGrid("),
-            ("Features/History/OnlineWatchHistoryView.swift", "private func grid("),
-            ("Features/Playlists/UserVideoListView.swift", "private func grid("),
+    def test_paged_grids_remain_lazy_and_use_their_pagination_policy(self):
+        for path, declaration, prefetch_model in (
+            ("Features/Search/SearchView.swift", "private func resultGrid(", None),
+            ("Features/History/OnlineWatchHistoryView.swift", "private func grid(", "Features/History/OnlineWatchHistoryViewModel.swift"),
+            ("Features/Playlists/UserVideoListView.swift", "private func grid(", "Features/Playlists/UserVideoListViewModel.swift"),
         ):
             with self.subTest(page=path):
                 grid = body(source(path), declaration)
                 self.assertIn("ScrollView", grid)
                 self.assertIn("LazyVStack", grid)
                 self.assertIn("LazyVGrid", grid)
-                self.assertIn("last?.id", grid)
                 self.assertIn("loadMoreIfNeeded(currentItemID:", grid)
+                if prefetch_model:
+                    self.assertNotIn("if video.id == snapshot.videos.last?.id", grid)
+                    self.assertIn("var loadMoreTriggerIDs:", source(prefetch_model))
+                    self.assertIn("videos.suffix(6)", source(prefetch_model))
+                else:
+                    self.assertIn("last?.id", grid)
 
     def test_tag_grid_reads_independent_columns_and_ratio(self):
         text = source("Features/Search/ArtistVideosView.swift")

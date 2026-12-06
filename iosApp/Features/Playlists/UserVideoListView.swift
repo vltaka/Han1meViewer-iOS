@@ -198,11 +198,7 @@ struct UserVideoListView: View {
                                 .disabled(viewModel.state.isLoading)
                             }
                         }
-                        .onAppear {
-                            if video.id == snapshot.videos.last?.id {
-                                viewModel.loadMoreIfNeeded(currentItemID: video.id)
-                            }
-                        }
+                        .onAppear { viewModel.loadMoreIfNeeded(currentItemID: video.id) }
                     }
                 }
                 footer(snapshot: snapshot)

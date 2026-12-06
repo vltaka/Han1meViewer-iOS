@@ -96,14 +96,16 @@ final class AVPlayerStatusObserver: ObservableObject {
         }
 
         timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
-            let eventUptime = ProcessInfo.processInfo.systemUptime
-            let eventRawTime = player.currentTime().seconds
-            let eventStatus = player.timeControlStatus.rawValue
+            let event: (uptime: TimeInterval, raw: TimeInterval, status: Int)? = AppLogger.isEnabled ? (
+                ProcessInfo.processInfo.systemUptime,
+                player.currentTime().seconds,
+                player.timeControlStatus.rawValue
+            ) : nil
             Task { @MainActor [weak self, weak player] in
-                if let self, let player {
+                if let self, let player, let event {
                     AppLogger.log(
-                        "player trace event=tc at=\(String(format: "%.3f", eventUptime)) " +
-                        "eventraw=\(eventRawTime) eventtc=\(eventStatus) live=\(self.observed === player) " +
+                        "player trace event=tc at=\(String(format: "%.3f", event.uptime)) " +
+                        "eventraw=\(event.raw) eventtc=\(event.status) live=\(self.observed === player) " +
                         KSPlayerPlaybackDiagnostics.clock(player)
                     )
                 }
@@ -131,7 +133,7 @@ final class AVPlayerStatusObserver: ObservableObject {
     }
 
     /// Reuse KSPlayer's existing progress callbacks instead of installing a new
-    /// timer. Log at most once a second, plus any observed backward clock step.
+    /// timer. Log at most once every ten seconds, plus any backward clock step.
     func recordProgressClock(engine: MediaPlayerProtocol?, reported: TimeInterval) {
         guard AppLogger.isEnabled,
               let av = engine as? KSAVPlayer,
@@ -147,7 +149,7 @@ final class AVPlayerStatusObserver: ObservableObject {
         lastClockItem = itemID
         lastRawClock = raw
         lastReportedClock = reported
-        guard !sameItem || backwards || now - lastClockLogAt >= 1 else { return }
+        guard !sameItem || backwards || now - lastClockLogAt >= 10 else { return }
         lastClockLogAt = now
         AppLogger.log(
             "player trace event=progress back=\(backwards) cb=\(reported) sample=\(raw) " +
@@ -176,6 +178,7 @@ final class AVPlayerStatusObserver: ObservableObject {
         itemNotifications.append(NotificationCenter.default.addObserver(
             forName: Notification.Name.AVPlayerItemTimeJumped, object: item, queue: .main
         ) { [weak self, weak item, weak player = self.observed] _ in
+            guard AppLogger.isEnabled else { return }
             let eventUptime = ProcessInfo.processInfo.systemUptime
             let eventItemTime = item?.currentTime().seconds ?? .nan
             let eventRawTime = player?.currentTime().seconds ?? .nan
@@ -198,9 +201,11 @@ final class AVPlayerStatusObserver: ObservableObject {
             itemNotifications.append(NotificationCenter.default.addObserver(forName: name, object: item, queue: .main) { [weak self, weak item] _ in
                 Task { @MainActor [weak self, weak item] in
                     guard let self, let item, self.observed?.currentItem === item else { return }
-                    let access = item.accessLog()?.events.last
-                    let error = item.errorLog()?.events.last
-                    AppLogger.log("player item-event type=\(label) time=\(item.currentTime().seconds) dropped=\(access?.numberOfDroppedVideoFrames ?? -1) stalls=\(access?.numberOfStalls ?? -1) errorCode=\(error?.errorStatusCode ?? 0)")
+                    if AppLogger.isEnabled {
+                        let access = item.accessLog()?.events.last
+                        let error = item.errorLog()?.events.last
+                        AppLogger.log("player item-event type=\(label) time=\(item.currentTime().seconds) dropped=\(access?.numberOfDroppedVideoFrames ?? -1) stalls=\(access?.numberOfStalls ?? -1) errorCode=\(error?.errorStatusCode ?? 0)")
+                    }
                     self.recomputePhase()
                 }
             })

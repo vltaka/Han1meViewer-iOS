@@ -3,7 +3,9 @@ import KSPlayer
 
 // Keep the real coordinator under test without pulling in the app's log store.
 enum AppLogger {
-    static func log(_ message: String) {}
+    // Exercise playback with diagnostic early returns enabled.
+    static let isEnabled = false
+    static func log(_ message: @autoclosure () -> String) {}
 }
 
 @main

@@ -144,14 +144,21 @@ private func runLoggerExportBehaviorTests() async throws {
     let emptySnapshot = await exportSnapshot()
     try expect(emptySnapshot == nil, "An empty log directory must not produce an export")
 
+    var messageEvaluations = 0
+    func makeMessage(_ marker: String) -> String {
+        messageEvaluations += 1
+        return marker
+    }
     UserDefaults.standard.set(false, forKey: AppLogger.enabledKey)
-    AppLogger.log("disabled-marker")
+    AppLogger.log(makeMessage("disabled-marker"))
+    try expect(messageEvaluations == 0, "Disabled logging must not evaluate its message or diagnostic snapshots")
     let disabledSnapshot = await exportSnapshot()
     if let disabledSnapshot { exportURL = disabledSnapshot }
     try expect(disabledSnapshot == nil, "Disabled logging must not create a log file")
 
     UserDefaults.standard.set(true, forKey: AppLogger.enabledKey)
-    AppLogger.log("enabled-again")
+    AppLogger.log(makeMessage("enabled-again"))
+    try expect(messageEvaluations == 1, "Enabled logging must evaluate its message exactly once on the calling actor")
     guard let resumedSnapshot = await exportSnapshot() else {
         throw TestFailure.assertion("Logging must resume after being enabled again")
     }
@@ -163,7 +170,21 @@ private func runLoggerExportBehaviorTests() async throws {
     exportURL = nil
     await clearLogs()
 
-    print("Logger export behavior tests passed (queue ordering, rolling merge, redaction, disabled logging, cleanup).")
+    // A recent export already ran maintenance. Export must still remove files
+    // that expire before the next scheduled scan, even when logging is off.
+    let expiredLog = logsDirectory.appendingPathComponent("app.1.log")
+    try Data("expired-marker\n".utf8).write(to: expiredLog)
+    try fileManager.setAttributes(
+        [.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 3600)],
+        ofItemAtPath: expiredLog.path
+    )
+    UserDefaults.standard.set(false, forKey: AppLogger.enabledKey)
+    let expiredSnapshot = await exportSnapshot()
+    if let expiredSnapshot { exportURL = expiredSnapshot }
+    try expect(expiredSnapshot == nil, "Export must force retention cleanup despite the maintenance throttle")
+    try expect(!fileManager.fileExists(atPath: expiredLog.path), "Expired logs must be removed before export")
+
+    print("Logger export behavior tests passed (queue ordering, rolling merge, redaction, lazy messages, disabled logging, forced retention cleanup).")
 }
 
 @main

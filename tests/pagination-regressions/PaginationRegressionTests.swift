@@ -24,11 +24,21 @@ private struct Snapshot: PaginatedSnapshot {
     var hasNext = true
     var loadMoreError: String?
     var lastItemID: String? { "last" }
+    var loadMoreTriggerIDs = ["last"]
     func withLoadMoreError(_ message: String) -> Self {
         var updated = self
         updated.loadMoreError = message
         return updated
     }
+}
+
+// No prefetch override: other screens must retain their last-row-only behavior.
+private struct LastRowSnapshot: PaginatedSnapshot {
+    let page: Int32 = 1
+    let hasNext = true
+    let loadMoreError: String? = nil
+    let lastItemID: String?
+    func withLoadMoreError(_ message: String) -> Self { self }
 }
 
 @MainActor private final class Model: PaginatedViewModel<Snapshot> {
@@ -64,6 +74,42 @@ private struct Snapshot: PaginatedSnapshot {
     }
 
     @MainActor static func main() async {
+        precondition(LastRowSnapshot(lastItemID: "last").loadMoreTriggerIDs == ["last"])
+        precondition(LastRowSnapshot(lastItemID: nil).loadMoreTriggerIDs.isEmpty)
+        print("PASS: screens without prefetch overrides retain last-row-only behavior")
+
+        let prefetch = Model()
+        prefetch.succeedsImmediately = true
+        prefetch.applyLoadResult(Snapshot(page: 3, loadMoreTriggerIDs: ["near", "last"]))
+        prefetch.loadMoreIfNeeded(currentItemID: nil)
+        prefetch.loadMoreIfNeeded(currentItemID: "first")
+        precondition(!prefetch.state.isLoading && prefetch.calls == 0)
+        _ = await observe(prefetch, matching: {
+            if case .loaded(let snapshot) = $0 { return snapshot.page == 4 }
+            return false
+        }, action: {
+            prefetch.loadMoreIfNeeded(currentItemID: "near")
+            precondition(prefetch.state.isLoading, "A near-end row must start the next page immediately")
+            // Several visible rows can appear in the same turn; only one may
+            // enqueue work before the asynchronous request starts running.
+            prefetch.loadMoreIfNeeded(currentItemID: "last")
+            prefetch.loadMoreIfNeeded(currentItemID: "near")
+        })
+        precondition(prefetch.calls == 1)
+        print("PASS: near-end rows prefetch one next page without duplicate requests")
+
+        let finished = Model()
+        finished.applyLoadResult(Snapshot(page: 3, hasNext: false, loadMoreTriggerIDs: ["near", "last"]))
+        finished.loadMoreIfNeeded(currentItemID: "near")
+        finished.loadMoreIfNeeded(currentItemID: "last")
+        precondition(!finished.state.isLoading && finished.calls == 0)
+        let empty = Model()
+        empty.applyLoadResult(Snapshot(page: 1, loadMoreTriggerIDs: []))
+        empty.loadMoreIfNeeded(currentItemID: nil)
+        empty.loadMoreIfNeeded(currentItemID: "last")
+        precondition(!empty.state.isLoading && empty.calls == 0)
+        print("PASS: exhausted pages and empty trigger windows never prefetch")
+
         CloudflareRetryCenter.resolved = false
         CloudflareChallengeCenter.requests = 0
         let initial = Model()
@@ -76,13 +122,14 @@ private struct Snapshot: PaginatedSnapshot {
         print("PASS: cancelling first-page verification leaves a retryable error")
 
         let paged = Model()
-        paged.applyLoadResult(Snapshot(page: 3))
+        paged.applyLoadResult(Snapshot(page: 3, loadMoreTriggerIDs: ["near", "last"]))
         let cancelledPage = await observe(paged, matching: {
             if case .loaded(let snapshot) = $0 { return snapshot.loadMoreError != nil }
             return false
-        }, action: { paged.loadMoreIfNeeded(currentItemID: "last") })
+        }, action: { paged.loadMoreIfNeeded(currentItemID: "near") })
         guard case .loaded(let preserved) = cancelledPage else { fatalError("Missing existing results") }
         precondition(preserved.page == 3 && preserved.hasNext)
+        precondition(preserved.loadMoreTriggerIDs == ["near", "last"])
         paged.succeedsImmediately = true
         let retriedPage = await observe(paged, matching: {
             if case .loaded(let snapshot) = $0 { return snapshot.page == 4 }

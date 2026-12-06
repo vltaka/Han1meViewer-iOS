@@ -172,6 +172,7 @@ struct OnlineWatchHistoryScreenSnapshot: PaginatedSnapshot {
     let loadMoreError: String?
 
     var lastItemID: String? { videos.last?.id }
+    var loadMoreTriggerIDs: [String] { videos.suffix(6).map(\.id) }
 
     init(_ snapshot: OnlineWatchHistorySnapshot, appendingTo existingSnapshot: OnlineWatchHistoryScreenSnapshot? = nil) {
         page = snapshot.page

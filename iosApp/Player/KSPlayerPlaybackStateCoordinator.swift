@@ -209,7 +209,7 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
                 onProgress: onProgress
             )
             layer.seek(time: target, autoPlay: false) { [weak self, weak layer] finished in
-                let eventUptime = ProcessInfo.processInfo.systemUptime
+                let eventUptime = AppLogger.isEnabled ? ProcessInfo.processInfo.systemUptime : nil
                 Task { @MainActor [weak self, weak layer] in
                     Self.logResumeSeek(
                         "done", target: target, layer: layer, attemptID: attemptID, generation: generation,
@@ -270,6 +270,7 @@ final class KSPlayerPlaybackStateCoordinator: ObservableObject {
         live: Bool = true,
         eventUptime: TimeInterval? = nil
     ) {
+        guard AppLogger.isEnabled else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let layerID = layer.map { "0x" + String(UInt(bitPattern: ObjectIdentifier($0)), radix: 16) } ?? "none"
         let result = finished.map { $0 ? "true" : "false" } ?? "na"
