@@ -36,7 +36,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, layer) = makePlayer(autoPlay: false)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             precondition(layer.pauseCount == 0, "Must not pause inside state.willSet")
             await flushDeferredCommands()
             precondition(layer.state == .paused && !coordinator.isPlaying)
@@ -46,7 +46,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             await flushDeferredCommands()
             precondition(layer.state == .bufferFinished && coordinator.isPlaying)
             precondition(layer.player.isPlaying && layer.playCount == 1)
@@ -55,7 +55,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             coordinator.requestPlayback(false, layer: layer)
             await flushDeferredCommands()
             precondition(layer.state == .paused && !coordinator.isPlaying)
@@ -66,7 +66,7 @@ struct PlayerPlaybackStateTests {
             coordinator.requestPlayback(true, layer: layer)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             await flushDeferredCommands()
             precondition(coordinator.isPlaying && layer.player.isPlaying)
             precondition(layer.pauseCount == 0, "Manual play must override autoplay-off")
@@ -77,7 +77,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             for _ in 0..<20 {
                 coordinator.requestPlayback(!coordinator.isPlaying, layer: layer)
             }
@@ -91,7 +91,7 @@ struct PlayerPlaybackStateTests {
             coordinator.requestPlayback(true, layer: nil)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             await flushDeferredCommands()
             precondition(coordinator.isPlaying && layer.player.isPlaying)
         }
@@ -100,7 +100,7 @@ struct PlayerPlaybackStateTests {
             coordinator.requestPlayback(false, layer: nil)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             await flushDeferredCommands()
             precondition(!coordinator.isPlaying && layer.state == .paused)
             precondition(layer.playCount == 0)
@@ -109,7 +109,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, oldLayer) = makePlayer(autoPlay: true)
             oldLayer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: oldLayer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: oldLayer), onProgress: { _ in })
             coordinator.beginMediaTransition()
             await flushDeferredCommands()
             precondition(oldLayer.playCount == 0 && !coordinator.isPlaying)
@@ -118,7 +118,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             layer.emit(.error)
             await flushDeferredCommands()
             precondition(layer.playCount == 0 && !coordinator.isPlaying)
@@ -127,7 +127,7 @@ struct PlayerPlaybackStateTests {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             coordinator.cancelPendingPlayback()
             await flushDeferredCommands()
             precondition(layer.playCount == 0, "An unmounted player must not restart")
@@ -243,7 +243,7 @@ struct PlayerPlaybackStateTests {
             coordinator.setLifecyclePlaybackAllowed(false)
             layer.emit(.readyToPlay)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             await flushDeferredCommands()
             precondition(layer.playCount == 0 && !layer.player.isPlaying)
             precondition(coordinator.playbackIntentForLifecycle)
@@ -299,7 +299,7 @@ struct PlayerPlaybackStateTests {
         do {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             coordinator.setLifecyclePlaybackAllowed(false)
             precondition(coordinator.playbackIntentForLifecycle, "Canceling deferred startup must retain intent")
             await flushDeferredCommands()
@@ -319,7 +319,7 @@ struct PlayerPlaybackStateTests {
         do {
             let (coordinator, layer) = makePlayer(autoPlay: true)
             coordinator.handleProgress(current: 0, total: 100, savedSeconds: 0,
-                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { })
+                                       player: KSVideoPlayer.Coordinator(layer: layer), onProgress: { _ in })
             await flushDeferredCommands()
             coordinator.requestPlayback(false, layer: layer)
             layer.play()
