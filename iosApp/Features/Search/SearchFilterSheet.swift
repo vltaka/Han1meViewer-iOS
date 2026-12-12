@@ -228,6 +228,16 @@ struct SearchFilterSheet: View {
                     .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .padding(.vertical, 4)
                 }
+                .onAppear {
+                    if selectedTagSectionID == nil {
+                        selectedTagSectionID = catalog.tagSections.first?.id
+                    }
+                }
+                .onValueChange(of: catalog.tagSections.first?.id) { firstID in
+                    if selectedTagSectionID == nil {
+                        selectedTagSectionID = firstID
+                    }
+                }
 
                 if let section = selectedTagSection {
                     SearchFilterChipFlow(spacing: 6, lineSpacing: 6) {

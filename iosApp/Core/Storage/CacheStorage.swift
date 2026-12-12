@@ -30,6 +30,16 @@ enum CacheStorage {
         ImagePipeline.shared.cache.removeAll()
         URLCache.shared.removeAllCachedResponses()
 
+        // Preserve directories owned by live URLCache / WebKit / Nuke SQLite
+        // handles; their entries are already cleared through their APIs above.
+        let bundleId = Bundle.main.bundleIdentifier
+        let preservedNames = Set([
+            "com.apple.nsurlsessiond",
+            "com.github.kean.Nuke.Cache",
+            "WebKit",
+            bundleId,
+        ].compactMap { $0 })
+
         cacheDirectoryURLs.forEach { directoryURL in
             guard let contents = try? FileManager.default.contentsOfDirectory(
                 at: directoryURL,
@@ -40,11 +50,12 @@ enum CacheStorage {
             }
 
             contents.forEach { itemURL in
+                guard !preservedNames.contains(itemURL.lastPathComponent) else { return }
                 try? FileManager.default.removeItem(at: itemURL)
             }
         }
 
-        sizeCache.update(0)
+        sizeCache.invalidate()
     }
 
     static func clearAsync() async {
@@ -60,7 +71,7 @@ enum CacheStorage {
     private static func directorySize(_ directoryURL: URL) -> Int64 {
         guard let enumerator = FileManager.default.enumerator(
             at: directoryURL,
-            includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey],
             options: [.skipsHiddenFiles],
             errorHandler: nil
         ) else {
@@ -101,6 +112,13 @@ private final class CacheSizeCache {
             return nil
         }
         return value
+    }
+
+    func invalidate() {
+        lock.lock()
+        value = nil
+        updatedAt = nil
+        lock.unlock()
     }
 
     func update(_ value: Int64) {

@@ -64,9 +64,9 @@ class HomeSectionFilterStructureTests(unittest.TestCase):
     def test_cloudflare_retry_keeps_page_and_generation(self):
         self.assertIn('requestedPage: page', self.model)
         self.assertIn('let page = requestedPage ?? existingSnapshot?.page ?? 1', self.pagination)
-        self.assertIn('let generation = requestGeneration\n            Task', self.pagination)
+        self.assertIn('cloudflareRetryTask = Task', self.pagination)
+        self.assertIn('private func retryAfterCloudflare(', self.pagination)
         self.assertIn('guard generation == requestGeneration, !Task.isCancelled else { return }', self.pagination)
-        self.assertIn('if resolved {', self.pagination)
         self.assertIn('generation: generation, error: error)', self.pagination)
         self.assertIn('applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)', self.pagination)
 

@@ -1,50 +1,142 @@
 import SwiftUI
+import UIKit
 import WebKit
 import Han1meShared
+
+/// Presents `CloudflareChallengeView` modally on the topmost active
+/// `UIViewController` instead of a root-level SwiftUI `.fullScreenCover`.
+/// This ensures challenges triggered inside `.sheet` contexts (e.g.
+/// `CommentRepliesView` or deep-linked `VideoDetailView`) still present
+/// reliably and never wedge `CloudflareRetryCenter`.
+@MainActor
+private final class CloudflareTopMostPresenter: ObservableObject {
+    private weak var presentedHost: UIViewController?
+    private var isPresenting = false
+    private var retryWorkItem: DispatchWorkItem?
+
+    func present(url: URL, cloudflareFeature: CloudflareFeature) {
+        guard !isPresenting, presentedHost == nil else { return }
+        isPresenting = true
+        attemptPresentation(url: url, cloudflareFeature: cloudflareFeature, remainingRetries: 6)
+    }
+
+    private func attemptPresentation(
+        url: URL,
+        cloudflareFeature: CloudflareFeature,
+        remainingRetries: Int
+    ) {
+        guard let topVC = Self.topMostViewController() else {
+            finish(outcome: .failed(String(localized: "Cloudflare 验证已取消")))
+            return
+        }
+        if topVC.isBeingPresented || topVC.isBeingDismissed {
+            if remainingRetries > 0 {
+                let item = DispatchWorkItem { [weak self] in
+                    self?.attemptPresentation(
+                        url: url,
+                        cloudflareFeature: cloudflareFeature,
+                        remainingRetries: remainingRetries - 1
+                    )
+                }
+                retryWorkItem?.cancel()
+                retryWorkItem = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
+            } else {
+                finish(outcome: .failed(String(localized: "Cloudflare 验证已取消")))
+            }
+            return
+        }
+
+        var didFinish = false
+        let complete: (ChallengeOutcome) -> Void = { [weak self] outcome in
+            guard !didFinish else { return }
+            didFinish = true
+            self?.dismissAndFinish(outcome: outcome)
+        }
+
+        let view = CloudflareChallengeView(
+            url: url,
+            cloudflareFeature: cloudflareFeature,
+            onResolved: { complete(.resolved) },
+            onCancelled: { reason in complete(.failed(reason)) }
+        )
+        let host = UIHostingController(rootView: view)
+        host.modalPresentationStyle = .fullScreen
+        presentedHost = host
+        topVC.present(host, animated: true)
+    }
+
+    private func dismissAndFinish(outcome: ChallengeOutcome) {
+        retryWorkItem?.cancel()
+        retryWorkItem = nil
+        guard let host = presentedHost else {
+            finish(outcome: outcome)
+            return
+        }
+        presentedHost = nil
+        if host.presentingViewController != nil && !host.isBeingDismissed {
+            host.dismiss(animated: true) { [weak self] in
+                self?.finish(outcome: outcome)
+            }
+        } else {
+            finish(outcome: outcome)
+        }
+    }
+
+    private func finish(outcome: ChallengeOutcome) {
+        retryWorkItem?.cancel()
+        retryWorkItem = nil
+        presentedHost = nil
+        isPresenting = false
+        switch outcome {
+        case .resolved:
+            CloudflareRetryCenter.signalResolved()
+        case .failed(let reason):
+            CloudflareRetryCenter.signalFailed(reason: reason)
+        }
+    }
+
+    private static func topMostViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+        let keyWindow = activeScene?.windows.first(where: { $0.isKeyWindow }) ?? activeScene?.windows.first
+        guard var top = keyWindow?.rootViewController else { return nil }
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
+        }
+        return top
+    }
+}
 
 struct CloudflareChallengePresenter: ViewModifier {
     let cloudflareFeature: CloudflareFeature
 
-    @State private var challengeRequest: CloudflareChallengeRequest?
+    @StateObject private var presenter = CloudflareTopMostPresenter()
 
     func body(content: Content) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: CloudflareChallengeCenter.requestNotification)) { notification in
-                if let url = notification.userInfo?[CloudflareChallengeCenter.urlKey] as? URL {
-                    challengeRequest = CloudflareChallengeRequest(url: url)
-                } else if let fallbackURL = URL(string: AppDomain.currentHomeURL) {
-                    challengeRequest = CloudflareChallengeRequest(url: fallbackURL)
-                }
-            }
-            .fullScreenCover(item: $challengeRequest) { request in
-                CloudflareChallengeView(
-                    url: request.url,
-                    cloudflareFeature: cloudflareFeature,
-                    onResolved: {
-                        challengeRequest = nil
-                    },
-                    onCancelled: {
-                        challengeRequest = nil
-                    }
-                )
+                let url = (notification.userInfo?[CloudflareChallengeCenter.urlKey] as? URL)
+                    ?? URL(string: AppDomain.currentHomeURL)
+                guard let url else { return }
+                presenter.present(url: url, cloudflareFeature: cloudflareFeature)
             }
     }
 }
 
-private struct CloudflareChallengeRequest: Identifiable {
-    let url: URL
-
-    var id: String { url.absoluteString }
+private enum ChallengeOutcome {
+    case resolved
+    case failed(String)
 }
 
 private struct CloudflareChallengeView: View {
     let url: URL
     let cloudflareFeature: CloudflareFeature
     let onResolved: () -> Void
-    let onCancelled: () -> Void
+    let onCancelled: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var status: ChallengeStatus = .loading
+    @State private var didFinish = false
 
     var body: some View {
         CompatibleNavigationStack {
@@ -56,10 +148,9 @@ private struct CloudflareChallengeView: View {
                     cloudflareFeature: cloudflareFeature,
                     status: $status,
                     onResolved: {
-                        // Signal the shared layer that the challenge is resolved
-                        CloudflareRetryCenter.signalResolved()
+                        guard !didFinish else { return }
+                        didFinish = true
                         onResolved()
-                        dismiss()
                     }
                 )
             }
@@ -67,18 +158,26 @@ private struct CloudflareChallengeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") {
-                        if status != .resolved {
-                            CloudflareRetryCenter.signalFailed(
-                                reason: String(localized: "Cloudflare 验证已取消")
-                            )
-                            onCancelled()
-                        }
-                        dismiss()
+                    Button("取消") {
+                        cancelChallenge()
                     }
                 }
             }
         }
+        .onDisappear { cancelChallenge() }
+    }
+
+    @MainActor
+    private func cancelChallenge() {
+        guard !didFinish else { return }
+        didFinish = true
+        let reason: String
+        if case .failed(let message) = status {
+            reason = message
+        } else {
+            reason = String(localized: "Cloudflare 验证已取消")
+        }
+        onCancelled(reason)
     }
 }
 
@@ -171,7 +270,8 @@ private struct CloudflareWebView: UIViewRepresentable {
         private var pendingCookiesChangedWorkItem: DispatchWorkItem?
         private var baselineClearanceValue: String?
         private var hasFinishedMainFrame = false
-        private var mainFrameWasChallenge = true
+        private var mainFramePassedChallenge = false
+        private var navigationGeneration = 0
 
         init(cloudflareFeature: CloudflareFeature, challengeURL: URL, status: Binding<ChallengeStatus>, onResolved: @escaping () -> Void) {
             self.cloudflareFeature = cloudflareFeature
@@ -214,8 +314,11 @@ private struct CloudflareWebView: UIViewRepresentable {
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            navigationGeneration += 1
+            pendingCookiesChangedWorkItem?.cancel()
+            pendingCookiesChangedWorkItem = nil
             hasFinishedMainFrame = false
-            mainFrameWasChallenge = true
+            mainFramePassedChallenge = false
             if status.wrappedValue != .importing {
                 status.wrappedValue = .loading
             }
@@ -226,11 +329,18 @@ private struct CloudflareWebView: UIViewRepresentable {
             decidePolicyFor navigationResponse: WKNavigationResponse,
             decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
         ) {
-            if navigationResponse.isForMainFrame,
-               let response = navigationResponse.response as? HTTPURLResponse {
-                mainFrameWasChallenge = response.allHeaderFields.contains { key, value in
-                    String(describing: key).lowercased() == "cf-mitigated" &&
-                        String(describing: value).lowercased() == "challenge"
+            if navigationResponse.isForMainFrame {
+                if let response = navigationResponse.response as? HTTPURLResponse {
+                    let isSuccessStatus = (200..<300).contains(response.statusCode)
+                    let hasMitigatedHeader = response.allHeaderFields.contains { key, value in
+                        guard String(describing: key).lowercased() == "cf-mitigated" else { return false }
+                        let normalized = String(describing: value).lowercased()
+                        return normalized == "challenge" || normalized == "true"
+                    }
+                    let hostMatches = matchesChallengeHost(response.url?.host)
+                    mainFramePassedChallenge = isSuccessStatus && !hasMitigatedHeader && hostMatches
+                } else {
+                    mainFramePassedChallenge = false
                 }
             }
             decisionHandler(.allow)
@@ -246,19 +356,23 @@ private struct CloudflareWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            guard !Self.isBenignNavigationInterruption(error) else { return }
             status.wrappedValue = .failed(ErrorMessage.userFriendly(error))
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard !Self.isBenignNavigationInterruption(error) else { return }
             status.wrappedValue = .failed(ErrorMessage.userFriendly(error))
         }
 
         private func evaluateChallengeCompletion(in webView: WKWebView) {
-            guard hasFinishedMainFrame, !isResolved else { return }
+            guard hasFinishedMainFrame, !isResolved, matchesChallengeHost(webView.url?.host) else { return }
+            let expectedGeneration = navigationGeneration
 
             let checkScript = """
             (() => {
                 if (document.readyState !== 'complete') return false;
+                if (typeof window._cf_chl_opt !== 'undefined') return false;
                 const selectors = [
                     '#challenge-form',
                     '#challenge-stage',
@@ -271,50 +385,55 @@ private struct CloudflareWebView: UIViewRepresentable {
             })();
             """
             webView.evaluateJavaScript(checkScript) { [weak self, weak webView] result, _ in
-                guard let self, let webView, !self.isResolved else { return }
+                guard let self, let webView, !self.isResolved,
+                      self.hasFinishedMainFrame,
+                      self.navigationGeneration == expectedGeneration,
+                      self.matchesChallengeHost(webView.url?.host) else { return }
                 guard (result as? Bool) == true else {
                     if self.status.wrappedValue != .importing {
                         self.status.wrappedValue = .waiting
                     }
                     return
                 }
-                self.importClearanceCookies(from: webView)
+                self.importClearanceCookies(from: webView, expectedGeneration: expectedGeneration)
             }
         }
 
-        private func importClearanceCookies(from webView: WKWebView) {
+        private func importClearanceCookies(from webView: WKWebView, expectedGeneration: Int) {
             guard tryBeginImport() else {
                 return
             }
 
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
-                guard let self = self, !self.isResolved else {
+                guard let self else { return }
+                guard !self.isResolved,
+                      self.hasFinishedMainFrame,
+                      self.navigationGeneration == expectedGeneration else {
+                    self.finishImport()
                     return
                 }
 
-                let challengeCookies = cookies.filter { cookie in
-                    let cookieDomain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                    return !self.challengeHost.isEmpty &&
-                        (cookieDomain == self.challengeHost || self.challengeHost.hasSuffix(".\(cookieDomain)"))
-                }
-
-                guard let clearanceCookie = self.clearanceCookie(in: challengeCookies) else {
+                guard let clearanceCookie = self.clearanceCookie(in: cookies) else {
                     self.finishImport()
                     return
                 }
 
                 // A persisted clearance cookie may be the same stale value that
                 // caused the original request to be challenged. Accept it only
-                // after a non-challenge main-frame response, or when Cloudflare
-                // replaced it while the user completed this challenge.
+                // after a 2xx non-challenge main-frame response on the target
+                // host, or when Cloudflare issued a new clearance cookie.
                 let clearanceWasUpdated = self.baselineClearanceValue != clearanceCookie.value
-                guard clearanceWasUpdated || !self.mainFrameWasChallenge else {
+                guard clearanceWasUpdated || self.mainFramePassedChallenge else {
                     self.finishImport()
-                    self.status.wrappedValue = .waiting
+                    Task { @MainActor in
+                        self.status.wrappedValue = .waiting
+                    }
                     return
                 }
 
-                let cookieJson = Self.encodeCookiesForImport(challengeCookies)
+                // Only import cf_clearance so WebView cookies never overwrite
+                // the app's existing login/CSRF session cookies.
+                let cookieJson = Self.encodeCookiesForImport([clearanceCookie])
 
                 guard let cookieJson, !cookieJson.isEmpty else {
                     self.finishImport()
@@ -344,17 +463,37 @@ private struct CloudflareWebView: UIViewRepresentable {
             }
         }
 
-        private func clearanceCookie(in cookies: [HTTPCookie]) -> HTTPCookie? {
-            cookies.first { cookie in
-                guard cookie.name == "cf_clearance" else { return false }
-                let cookieDomain = cookie.domain
-                    .lowercased()
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                let matchesHost = !challengeHost.isEmpty &&
-                    (cookieDomain == challengeHost || challengeHost.hasSuffix(".\(cookieDomain)"))
-                let hasNotExpired = cookie.expiresDate.map { $0 > Date() } ?? true
-                return matchesHost && hasNotExpired && !cookie.value.isEmpty
+        private func matchesChallengeHost(_ host: String?) -> Bool {
+            guard let host, !challengeHost.isEmpty else { return false }
+            return AppDomain.cookieDomain(challengeHost, matches: host)
+        }
+
+        private static func isBenignNavigationInterruption(_ error: Error) -> Bool {
+            let nsError = error as NSError
+            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+                return true
             }
+            // WebKitErrorFrameLoadInterruptedByPolicyChange (102) happens on redirects.
+            if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 {
+                return true
+            }
+            return false
+        }
+
+        private func clearanceCookie(in cookies: [HTTPCookie]) -> HTTPCookie? {
+            let now = Date()
+            return cookies
+                .filter { cookie in
+                    guard cookie.name == "cf_clearance", !cookie.value.isEmpty else { return false }
+                    let matchesHost = !challengeHost.isEmpty &&
+                        AppDomain.cookieDomain(cookie.domain, matches: challengeHost)
+                    let hasNotExpired = cookie.expiresDate.map { $0 > now } ?? true
+                    return matchesHost && hasNotExpired
+                }
+                .sorted { lhs, rhs in
+                    (lhs.expiresDate ?? .distantFuture) > (rhs.expiresDate ?? .distantFuture)
+                }
+                .first
         }
 
         fileprivate static func encodeCookiesForImport(_ cookies: [HTTPCookie]) -> String? {

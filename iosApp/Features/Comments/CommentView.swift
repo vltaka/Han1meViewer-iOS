@@ -3,12 +3,11 @@ import SwiftUI
 struct CommentView: View {
     @ObservedObject var viewModel: CommentViewModel
 
-    @State private var composeText = ""
     @State private var isShowingComposer = false
     @State private var replyTarget: CommentRow?
-    @State private var replyText = ""
     @State private var reportTarget: CommentRow?
     @State private var repliesTarget: CommentRow?
+    @State private var pendingComposerMessage: String?
 
     var body: some View {
         ScrollView {
@@ -18,7 +17,7 @@ struct CommentView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, 24)
+            .padding(.bottom, 44)
         }
         .task { viewModel.loadIfNeeded() }
         .alert("提示", isPresented: actionMessageBinding) {
@@ -26,25 +25,36 @@ struct CommentView: View {
         } message: {
             Text(viewModel.actionMessage ?? "")
         }
-        .sheet(isPresented: $isShowingComposer) {
+        .sheet(isPresented: $isShowingComposer, onDismiss: flushPendingComposerMessage) {
             CommentComposerView(
                 title: "发表评论",
-                text: $composeText,
                 placeholder: "输入评论",
                 submitTitle: "发送",
-                onCancel: clearComposer,
-                onSubmit: submitComment
+                onCancel: { isShowingComposer = false },
+                onSubmit: { text in
+                    await viewModel.postComment(text: text)
+                },
+                onSuccess: {
+                    pendingComposerMessage = String(localized: "评论已发送")
+                    isShowingComposer = false
+                }
             )
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $replyTarget) { comment in
+        .sheet(item: $replyTarget, onDismiss: flushPendingComposerMessage) { comment in
             CommentComposerView(
                 title: "回复 \(comment.username)",
-                text: $replyText,
+                initialText: "@\(comment.username) ",
                 placeholder: "输入回复",
                 submitTitle: "回复",
-                onCancel: clearReply,
-                onSubmit: { submitReply(to: comment) }
+                onCancel: { replyTarget = nil },
+                onSubmit: { text in
+                    await viewModel.postReply(to: comment, text: text)
+                },
+                onSuccess: {
+                    pendingComposerMessage = String(localized: "回复已发送")
+                    replyTarget = nil
+                }
             )
             .presentationDragIndicator(.visible)
         }
@@ -135,10 +145,7 @@ struct CommentView: View {
         CommentRowView(
             comment: comment,
             isRunningLike: viewModel.runningActionIDs.contains("like-\(comment.id)"),
-            onReply: {
-                replyText = "@\(comment.username) "
-                replyTarget = comment
-            },
+            onReply: { replyTarget = comment },
             onShowReplies: { repliesTarget = comment },
             onLike: { viewModel.like(comment: comment, isPositive: true) },
             onDislike: { viewModel.like(comment: comment, isPositive: false) },
@@ -146,35 +153,15 @@ struct CommentView: View {
         )
     }
 
-    private func submitComment() {
-        let text = composeText
-        Task {
-            guard await viewModel.postComment(text: text) else { return }
-            clearComposer()
-        }
-    }
-
-    private func submitReply(to comment: CommentRow) {
-        let text = replyText
-        Task {
-            guard await viewModel.postReply(to: comment, text: text) else { return }
-            clearReply()
-        }
-    }
-
-    private func clearComposer() {
-        isShowingComposer = false
-        composeText = ""
-    }
-
-    private func clearReply() {
-        replyTarget = nil
-        replyText = ""
+    private func flushPendingComposerMessage() {
+        guard let message = pendingComposerMessage else { return }
+        pendingComposerMessage = nil
+        viewModel.actionMessage = message
     }
 
     private var actionMessageBinding: Binding<Bool> {
         Binding(
-            get: { viewModel.actionMessage != nil },
+            get: { !isShowingComposer && replyTarget == nil && repliesTarget == nil && viewModel.actionMessage != nil },
             set: { if !$0 { viewModel.actionMessage = nil } }
         )
     }

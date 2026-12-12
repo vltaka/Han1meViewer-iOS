@@ -5,6 +5,9 @@ import Foundation
 final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate {
     private weak var manager: DownloadManager?
     private var stagedResults: [Int: Result<URL, NSError>] = [:]
+    // Delegate callbacks are serial; throttle before hopping to the main actor.
+    private var lastProgressDispatch: [Int: TimeInterval] = [:]
+    private static let progressDispatchInterval: TimeInterval = 0.25
 
     init(manager: DownloadManager) {
         self.manager = manager
@@ -19,6 +22,14 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate {
     ) {
         guard let key = downloadTask.taskDescription else { return }
         let taskIdentifier = downloadTask.taskIdentifier
+        let now = ProcessInfo.processInfo.systemUptime
+        let isCompleteChunk = totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite
+        if !isCompleteChunk,
+           let previous = lastProgressDispatch[taskIdentifier],
+           now - previous < Self.progressDispatchInterval {
+            return
+        }
+        lastProgressDispatch[taskIdentifier] = now
         Task { @MainActor [weak manager] in
             manager?.handleProgress(
                 key: key,
@@ -47,6 +58,7 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate {
         task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
+        lastProgressDispatch.removeValue(forKey: task.taskIdentifier)
         let result = stagedResults.removeValue(forKey: task.taskIdentifier)
         var stagedFile: URL?
         var completionError = error as NSError?

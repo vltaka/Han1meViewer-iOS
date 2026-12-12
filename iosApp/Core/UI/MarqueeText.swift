@@ -27,13 +27,21 @@ struct MarqueeText: View {
     /// Pause continuous redraws while a modal settings sheet is presented.
     var isPaused: Bool = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let widthCache: NSCache<NSString, NSNumber> = {
+        let cache = NSCache<NSString, NSNumber>()
+        cache.countLimit = 512
+        return cache
+    }()
+
     var body: some View {
-        let naturalWidth = measuredWidth(text: text, font: uiFont)
+        let naturalWidth = Self.measuredWidth(text: text, font: uiFont)
         GeometryReader { container in
             let needsScroll = naturalWidth > container.size.width && container.size.width > 0
             ZStack(alignment: .leading) {
-                if needsScroll && !isPaused {
-                    TimelineView(.animation) { timeline in
+                if needsScroll && !isPaused && !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                         let elapsed = timeline.date.timeIntervalSinceReferenceDate
                         let distance = naturalWidth + gap
                         let phase = CGFloat(
@@ -47,7 +55,11 @@ struct MarqueeText: View {
                         .offset(x: -phase)
                     }
                 } else {
-                    singleLine
+                    Text(text)
+                        .font(Font(uiFont))
+                        .foregroundStyle(color)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
             .frame(width: container.size.width, alignment: .leading)
@@ -66,7 +78,13 @@ struct MarqueeText: View {
             .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func measuredWidth(text: String, font: UIFont) -> CGFloat {
-        ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width)
+    private static func measuredWidth(text: String, font: UIFont) -> CGFloat {
+        let key = "\(font.fontName)|\(font.pointSize)|\(text)" as NSString
+        if let cached = widthCache.object(forKey: key) {
+            return CGFloat(cached.doubleValue)
+        }
+        let width = ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width)
+        widthCache.setObject(NSNumber(value: Double(width)), forKey: key)
+        return width
     }
 }

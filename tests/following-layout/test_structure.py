@@ -40,7 +40,9 @@ class FollowingLayoutStructureTests(unittest.TestCase):
         self.assertIn("gridContent(snapshot:", content)
         self.assertIn("listContent(snapshot:", content)
         self.assertNotIn("List {", content)
-        self.assertIn(".navigationDestination(", content)
+        body = body_of(r"var body: some View")
+        self.assertIn(".navigationDestination(", body)
+        self.assertNotIn(".navigationDestination(", content)
 
     def test_list_keeps_per_video_rows_not_a_video_grid(self):
         content = body_of(r"private func listContent\(")

@@ -31,25 +31,27 @@ class WatchHistoryStore(
         playbackPositionMillis: Long = 0,
         releaseDateEpochMillis: Long = 0,
     ) {
-        val existing = find(videoCode)
-        if (existing != null) {
-            // Already exists: update title/cover but preserve watched_at
-            database.watchHistoryQueries.updateTitleAndCover(
-                title = title,
-                cover_url = coverUrl,
-                video_code = videoCode,
-            )
-        } else {
-            // New entry: insert with current timestamp
-            database.watchHistoryQueries.insertIfNotExists(
-                video_code = videoCode,
-                title = title,
-                cover_url = coverUrl,
-                watched_at_epoch_millis = watchedAtEpochMillis,
-                playback_position_millis = playbackPositionMillis.coerceAtLeast(0L),
-                release_date_epoch_millis = releaseDateEpochMillis,
-            )
-            database.watchHistoryQueries.deleteOldestBeyondLimit(MAX_RETAINED_ITEMS)
+        database.transaction {
+            val existing = find(videoCode)
+            if (existing != null) {
+                // Already exists: update title/cover but preserve watched_at
+                database.watchHistoryQueries.updateTitleAndCover(
+                    title = title,
+                    cover_url = coverUrl,
+                    video_code = videoCode,
+                )
+            } else {
+                // New entry: insert with current timestamp
+                database.watchHistoryQueries.insertIfNotExists(
+                    video_code = videoCode,
+                    title = title,
+                    cover_url = coverUrl,
+                    watched_at_epoch_millis = watchedAtEpochMillis,
+                    playback_position_millis = playbackPositionMillis.coerceAtLeast(0L),
+                    release_date_epoch_millis = releaseDateEpochMillis,
+                )
+                database.watchHistoryQueries.deleteOldestBeyondLimit(MAX_RETAINED_ITEMS)
+            }
         }
     }
 

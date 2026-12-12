@@ -160,8 +160,11 @@ struct SearchView: View {
                         VStack(spacing: 0) {
                             ForEach(viewModel.history) { item in
                                 Button {
-                                    keyword = item.keyword
-                                    viewModel.restoreFromHistory(item)
+                                    Task {
+                                        await loadCatalogIfNeeded()
+                                        keyword = item.keyword
+                                        viewModel.restoreFromHistory(item, catalog: catalog)
+                                    }
                                 } label: {
                                     HStack {
                                         Image(systemName: "clock.arrow.circlepath")

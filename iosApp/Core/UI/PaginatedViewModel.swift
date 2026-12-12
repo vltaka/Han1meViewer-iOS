@@ -32,15 +32,20 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     private var loadMoreTask: Task<Void, Never>?
     private var requestGeneration = 0
     private var isRetryingCF = false
+    private var cloudflareRetryTask: Task<Void, Never>?
 
     deinit {
         loadTask?.cancel()
         loadMoreTask?.cancel()
+        cloudflareRetryTask?.cancel()
+        isRetryingCF = false
     }
 
     func load() {
         loadTask?.cancel()
         loadMoreTask?.cancel()
+        cloudflareRetryTask?.cancel()
+        isRetryingCF = false
         requestGeneration += 1
         let generation = requestGeneration
         currentPage = 0
@@ -54,6 +59,8 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     func refresh() async {
         loadTask?.cancel()
         loadMoreTask?.cancel()
+        cloudflareRetryTask?.cancel()
+        isRetryingCF = false
         requestGeneration += 1
         let generation = requestGeneration
         currentPage = 0
@@ -88,6 +95,8 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
         requestGeneration += 1
         loadTask?.cancel()
         loadMoreTask?.cancel()
+        cloudflareRetryTask?.cancel()
+        isRetryingCF = false
         switch state {
         case .loading:
             state = .idle
@@ -101,6 +110,8 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     func resetPaginationToIdle() {
         loadTask?.cancel()
         loadMoreTask?.cancel()
+        cloudflareRetryTask?.cancel()
+        isRetryingCF = false
         requestGeneration += 1
         currentPage = 0
         hasNextPage = false
@@ -117,11 +128,11 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
 
     func applyLoadError(_ error: Error, appendingTo existingSnapshot: S?, requestedPage: Int32? = nil) {
         if DomainErrorCode.isCloudflare(error) && !isRetryingCF {
-            // Show CF challenge and auto-retry
-            CloudflareChallengeCenter.requestChallenge()
+            // Register a cancellable waiter before presenting the challenge.
             let page = requestedPage ?? existingSnapshot?.page ?? 1
             let generation = requestGeneration
-            Task { [weak self] in
+            cloudflareRetryTask?.cancel()
+            cloudflareRetryTask = Task { [weak self] in
                 await self?.retryAfterCloudflare(page: page, appendingTo: existingSnapshot, generation: generation, error: error)
             }
             return
@@ -153,17 +164,20 @@ class PaginatedViewModel<S: PaginatedSnapshot>: ObservableObject {
     private func retryAfterCloudflare(page: Int32, appendingTo existingSnapshot: S?, generation: Int, error: Error) async {
         guard !isRetryingCF, generation == requestGeneration else { return }
         isRetryingCF = true
-        defer { isRetryingCF = false }
-
-        let resolved = await CloudflareRetryCenter.waitForResolution()
-        // Filters can change while the challenge is open. Never replay an
-        // older snapshot under the new query's generation.
-        guard generation == requestGeneration, !Task.isCancelled else { return }
-        if resolved {
+        defer {
+            if generation == requestGeneration { isRetryingCF = false }
+        }
+        do {
+            guard let url = URL(string: AppDomain.currentHomeURL) else {
+                applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
+                return
+            }
+            try await CloudflareRetryCenter.waitForResolution(url: url)
+            guard generation == requestGeneration, !Task.isCancelled else { return }
             await executeLoad(page: page, appendingTo: existingSnapshot, generation: generation)
-        } else {
-            // Cancellation/failure must leave a retryable page, not a spinner.
-            // isRetryingCF remains true here so this cannot reopen the challenge.
+        } catch {
+            guard generation == requestGeneration, !Task.isCancelled else { return }
+            // A failed/cancelled browser challenge leaves a retryable page.
             applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
         }
     }

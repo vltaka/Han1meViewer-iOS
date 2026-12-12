@@ -47,16 +47,28 @@ final class CommentViewModel: ObservableObject {
 
     private let feature: CommentFeature
     private let videoCode: String
+    let reportReasons: [ReportReasonRow]
     private var loadTask: Task<Void, Never>?
     private var requestGeneration = 0
 
     init(feature: CommentFeature, videoCode: String) {
         self.feature = feature
         self.videoCode = videoCode
+        let count = Int(feature.reportReasonCount())
+        self.reportReasons = (0..<count).compactMap { index in
+            guard let reason = feature.reportReasonAt(index: Int32(index)) else {
+                return nil
+            }
+            return ReportReasonRow(reason)
+        }
     }
 
     deinit {
         loadTask?.cancel()
+    }
+
+    var videoPageURL: URL? {
+        AppDomain.videoPageURL(code: videoCode)
     }
 
     func loadIfNeeded() {
@@ -84,20 +96,18 @@ final class CommentViewModel: ObservableObject {
     }
 
     @discardableResult
-    func postComment(text: String) async -> Bool {
+    func postComment(text: String) async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else {
-            actionMessage = String(localized: "评论太短")
-            return false
+            return String(localized: "评论太短")
         }
         guard let snapshot = currentSnapshot, let userId = snapshot.currentUserId else {
-            actionMessage = String(localized: "请先登录")
-            return false
+            return String(localized: "请先登录")
         }
 
         let actionID = "post-comment"
         guard !runningActionIDs.contains(actionID) else {
-            return false
+            return String(localized: "error.generic")
         }
         runningActionIDs.insert(actionID)
         defer {
@@ -111,15 +121,13 @@ final class CommentViewModel: ObservableObject {
                 csrfToken: snapshot.csrfToken,
                 text: trimmed
             )
-            self.actionMessage = String(localized: "评论已发送")
             self.load()
-            return true
+            return nil
         } catch is CancellationError {
-            return false
+            return String(localized: "取消")
         } catch {
-            CloudflareChallengeCenter.requestChallengeIfNeeded(for: error)
-            actionMessage = ErrorMessage.userFriendly(error)
-            return false
+            CloudflareChallengeCenter.requestChallengeIfNeeded(for: error, url: videoPageURL)
+            return ErrorMessage.userFriendly(error)
         }
     }
 
@@ -131,24 +139,21 @@ final class CommentViewModel: ObservableObject {
     }
 
     @discardableResult
-    func postReply(to comment: CommentRow, text: String) async -> Bool {
+    func postReply(to comment: CommentRow, text: String) async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else {
-            actionMessage = String(localized: "回复太短")
-            return false
+            return String(localized: "回复太短")
         }
         guard currentSnapshot?.currentUserId != nil else {
-            actionMessage = String(localized: "请先登录")
-            return false
+            return String(localized: "请先登录")
         }
         guard let replyTargetId = comment.replyTargetId else {
-            actionMessage = String(localized: "无法回复这条评论")
-            return false
+            return String(localized: "无法回复这条评论")
         }
 
         let actionID = "reply-\(comment.id)"
         guard !runningActionIDs.contains(actionID) else {
-            return false
+            return String(localized: "error.generic")
         }
         runningActionIDs.insert(actionID)
         defer {
@@ -161,15 +166,13 @@ final class CommentViewModel: ObservableObject {
                 csrfToken: self.currentSnapshot?.csrfToken,
                 text: trimmed
             )
-            self.actionMessage = String(localized: "回复已发送")
             await self.refresh()
-            return true
+            return nil
         } catch is CancellationError {
-            return false
+            return String(localized: "取消")
         } catch {
-            CloudflareChallengeCenter.requestChallengeIfNeeded(for: error)
-            actionMessage = ErrorMessage.userFriendly(error)
-            return false
+            CloudflareChallengeCenter.requestChallengeIfNeeded(for: error, url: videoPageURL)
+            return ErrorMessage.userFriendly(error)
         }
     }
 
@@ -182,6 +185,7 @@ final class CommentViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
+                CloudflareChallengeCenter.requestChallengeIfNeeded(for: error, url: self.videoPageURL)
                 self.actionMessage = ErrorMessage.userFriendly(error)
             }
         }
@@ -222,10 +226,11 @@ final class CommentViewModel: ObservableObject {
         }
 
         runAction(id: "report-\(comment.id)") {
+            let redirect = self.videoPageURL?.absoluteString ?? "https://hanime1.me/watch?v=\(self.videoCode)"
             try await self.feature.reportComment(
                 currentUserId: snapshot.currentUserId,
                 csrfToken: snapshot.csrfToken,
-                redirectUrl: "https://hanime1.me/watch?v=\(self.videoCode)",
+                redirectUrl: redirect,
                 comment: comment.snapshot,
                 reason: reason.value
             )
@@ -237,7 +242,9 @@ final class CommentViewModel: ObservableObject {
         guard let replyTargetId = comment.replyTargetId else {
             throw CommentViewModelError.missingReplyTarget
         }
-        let snapshot = try await feature.loadReplies(commentId: replyTargetId)
+        let snapshot = try await CloudflareRetryCenter.retryOnCloudflare(challengeURL: AppDomain.videoPageURL(code: videoCode)) {
+            try await self.feature.loadReplies(commentId: replyTargetId)
+        }
         return CommentThreadScreenSnapshot(snapshot)
     }
 
@@ -265,16 +272,6 @@ final class CommentViewModel: ObservableObject {
         sortedComments = sortedComments(for: snapshot)
     }
 
-    var reportReasons: [ReportReasonRow] {
-        let count = Int(feature.reportReasonCount())
-        return (0..<count).compactMap { index in
-            guard let reason = feature.reportReasonAt(index: Int32(index)) else {
-                return nil
-            }
-            return ReportReasonRow(reason)
-        }
-    }
-
     private var currentSnapshot: CommentThreadScreenSnapshot? {
         if case .loaded(let snapshot) = state {
             return snapshot
@@ -284,7 +281,7 @@ final class CommentViewModel: ObservableObject {
 
     private func loadComments(generation: Int) async {
         do {
-            let snapshot = try await CloudflareRetryCenter.retryOnCloudflare {
+            let snapshot = try await CloudflareRetryCenter.retryOnCloudflare(challengeURL: AppDomain.videoPageURL(code: videoCode)) {
                 try await self.feature.loadVideoComments(videoCode: self.videoCode)
             }
             guard !Task.isCancelled, generation == requestGeneration else { return }
@@ -315,7 +312,7 @@ final class CommentViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                CloudflareChallengeCenter.requestChallengeIfNeeded(for: error)
+                CloudflareChallengeCenter.requestChallengeIfNeeded(for: error, url: videoPageURL)
                 actionMessage = ErrorMessage.userFriendly(error)
             }
         }

@@ -7,6 +7,7 @@ import com.yenaly.han1meviewer.shared.model.SessionCookie
 import com.yenaly.han1meviewer.shared.repository.HomeRepository
 import com.yenaly.han1meviewer.shared.session.SessionStore
 import com.yenaly.han1meviewer.shared.session.matchesDomain
+import com.yenaly.han1meviewer.shared.util.currentEpochMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -52,8 +53,19 @@ class WebLoginFeature(
 
     private suspend fun importConfirmedLoginCookies(cookies: List<SessionCookie>): AuthSnapshot {
         onSessionChanged()
+        val now = currentEpochMillis()
+        val matching = cookies.filter { it.matchesDomain(siteDomain) }
+        val freshClearance = matching.lastOrNull {
+            it.name == "cf_clearance" && it.value.isNotBlank() &&
+                (it.expiresAtEpochMillis == null || it.expiresAtEpochMillis > now)
+        }
+        val normalized = matching.filter { it.name != "cf_clearance" } +
+            listOfNotNull(freshClearance?.copy(domain = siteDomain))
         sessionStore.clearLoginCookies(siteDomain)
-        sessionStore.saveCookies(cookies.filter { it.matchesDomain(siteDomain) })
+        if (freshClearance != null) {
+            sessionStore.clearCookiesByName(siteDomain, "cf_clearance")
+        }
+        sessionStore.saveCookies(normalized)
         val snapshot = try {
             verifyCurrentSession()
         } catch (error: Exception) {

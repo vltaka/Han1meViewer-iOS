@@ -33,10 +33,12 @@ final class CommentRepliesViewModel: ObservableObject {
         }
     }
 
-    func submitReply(to comment: CommentRow, text: String) async -> Bool {
-        guard await commentViewModel.postReply(to: comment, text: text) else { return false }
+    func submitReply(to comment: CommentRow, text: String) async -> String? {
+        if let error = await commentViewModel.postReply(to: comment, text: text) {
+            return error
+        }
         await load(showsLoadingState: false)
-        return true
+        return nil
     }
 
     func like(_ comment: CommentRow, isPositive: Bool) async {
@@ -49,6 +51,7 @@ final class CommentRepliesViewModel: ObservableObject {
                 state = .loaded(snapshot.updatingComment(id: comment.id, with: updated))
             }
         } catch {
+            CloudflareChallengeCenter.requestChallengeIfNeeded(for: error, url: commentViewModel.videoPageURL)
             commentViewModel.actionMessage = ErrorMessage.userFriendly(error)
         }
     }

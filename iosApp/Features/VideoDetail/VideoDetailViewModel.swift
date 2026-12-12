@@ -57,9 +57,7 @@ final class VideoDetailViewModel: ObservableObject {
         loadTask?.cancel()
         let requestID = UUID()
         loadRequestID = requestID
-        loadedVideoCode = nil
-        pendingPlaybackMillis = nil
-        progressSavePolicy.reset()
+        // Keep the current playback state until a replacement actually arrives.
         loadingVideoCode = videoCode
         await loadVideo(videoCode: videoCode, requestID: requestID)
     }
@@ -88,7 +86,12 @@ final class VideoDetailViewModel: ObservableObject {
         } catch {
             guard !Task.isCancelled, loadRequestID == requestID else { return }
             AppLogger.log("video load failed v=\(videoCode): \(ErrorMessage.userFriendly(error))")
-            state = .failed(ErrorMessage.userFriendly(error))
+            let message = ErrorMessage.userFriendly(error)
+            if case .loaded(let current) = state, current.videoCode == videoCode {
+                showActionMessage(message, kind: .failure)
+            } else {
+                state = .failed(message)
+            }
         }
     }
 

@@ -35,6 +35,36 @@ struct FollowingView: View {
                     .refreshable {
                         await viewModel.refresh()
                     }
+                    .navigationDestination(
+                        isPresented: Binding(
+                            get: { pushedArtist != nil },
+                            set: { if !$0 { pushedArtist = nil } }
+                        )
+                    ) {
+                        if let pushedArtist {
+                            ArtistVideosView(
+                                title: pushedArtist.name,
+                                mode: .subscribedArtist(pushedArtist.name),
+                                searchFeature: searchFeature,
+                                videoFeature: videoFeature,
+                                commentFeature: commentFeature
+                            )
+                        }
+                    }
+                    .navigationDestination(
+                        isPresented: Binding(
+                            get: { pushedVideoCode != nil },
+                            set: { if !$0 { pushedVideoCode = nil } }
+                        )
+                    ) {
+                        if let pushedVideoCode {
+                            VideoDetailView(
+                                videoCode: pushedVideoCode,
+                                videoFeature: videoFeature,
+                                commentFeature: commentFeature
+                            )
+                        }
+                    }
             }
         }
         .task {
@@ -81,36 +111,7 @@ struct FollowingView: View {
                     listContent(snapshot: snapshot, containerWidth: containerWidth)
                 }
             }
-            .navigationDestination(
-                isPresented: Binding(
-                    get: { pushedArtist != nil },
-                    set: { if !$0 { pushedArtist = nil } }
-                )
-            ) {
-                if let pushedArtist {
-                    ArtistVideosView(
-                        title: pushedArtist.name,
-                        mode: .subscribedArtist(pushedArtist.name),
-                        searchFeature: searchFeature,
-                        videoFeature: videoFeature,
-                        commentFeature: commentFeature
-                    )
-                }
-            }
-            .navigationDestination(
-                isPresented: Binding(
-                    get: { pushedVideoCode != nil },
-                    set: { if !$0 { pushedVideoCode = nil } }
-                )
-            ) {
-                if let pushedVideoCode {
-                    VideoDetailView(
-                        videoCode: pushedVideoCode,
-                        videoFeature: videoFeature,
-                        commentFeature: commentFeature
-                    )
-                }
-            }
+
         }
     }
 

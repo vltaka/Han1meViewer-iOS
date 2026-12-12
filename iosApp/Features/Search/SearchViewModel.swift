@@ -24,7 +24,9 @@ final class SearchViewModel: PaginatedViewModel<SearchScreenSnapshot> {
     }
 
     override func load() {
-        search(keyword: currentKeyword, filters: currentFilters, recordHistory: false)
+        // Retry the current scope rather than turning artist searches into video searches.
+        currentRecordHistory = false
+        super.load()
     }
 
     func loadHistoryIfNeeded() {
@@ -64,12 +66,14 @@ final class SearchViewModel: PaginatedViewModel<SearchScreenSnapshot> {
         resetPaginationToIdle()
     }
 
-    func restoreFromHistory(_ item: SearchHistoryRow) {
-        // Restore filters from stored JSON
+    func restoreFromHistory(_ item: SearchHistoryRow, catalog: SearchOptionCatalog = .empty) {
+        // Restore filters from stored JSON; reset when the history row had none.
         if !item.filterData.isEmpty,
            let data = item.filterData.data(using: .utf8),
            let restored = try? JSONDecoder().decode(SearchFilterCodable.self, from: data) {
-            filters = restored.toFilterState()
+            filters = restored.toFilterState(catalog: catalog)
+        } else {
+            filters.reset()
         }
         search(keyword: item.keyword, filters: filters)
     }
@@ -219,16 +223,15 @@ struct SearchFilterCodable: Codable {
         )
     }
 
-    func toFilterState() -> SearchFilterState {
+    func toFilterState(catalog: SearchOptionCatalog = .empty) -> SearchFilterState {
         var state = SearchFilterState()
-        // We can only restore the searchKeys; displayName will be resolved from catalog
-        if let genre = genre { state.genre = SearchFilterOption(lang: nil, name: genre, searchKey: genre) }
-        if let sort = sort { state.sort = SearchFilterOption(lang: nil, name: sort, searchKey: sort) }
-        if let duration = duration { state.duration = SearchFilterOption(lang: nil, name: duration, searchKey: duration) }
-        if let releaseDate = releaseDate { state.releaseDate = SearchFilterOption(lang: nil, name: releaseDate, searchKey: releaseDate) }
+        if let genre { state.genre = catalog.resolveGenre(genre) }
+        if let sort { state.sort = catalog.resolveSort(sort) }
+        if let duration { state.duration = catalog.resolveDuration(duration) }
+        if let releaseDate { state.releaseDate = catalog.resolveReleaseDate(releaseDate) }
         state.broad = broad
-        state.tags = Set(tags.map { SearchFilterOption(lang: nil, name: $0, searchKey: $0) })
-        state.brands = Set(brands.map { SearchFilterOption(lang: nil, name: $0, searchKey: $0) })
+        state.tags = Set(tags.map { catalog.resolveTag($0) })
+        state.brands = Set(brands.map { catalog.resolveBrand($0) })
         return state
     }
 }

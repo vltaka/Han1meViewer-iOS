@@ -148,7 +148,7 @@ private suspend fun io.ktor.client.statement.HttpResponse.isCloudflareChallenge(
     if (headers.hasCloudflareMitigationHeader()) {
         return status == HttpStatusCode.Forbidden || status == HttpStatusCode.ServiceUnavailable
     }
-    if (status != HttpStatusCode.ServiceUnavailable) {
+    if (status != HttpStatusCode.Forbidden && status != HttpStatusCode.ServiceUnavailable) {
         return false
     }
     val text = runCatching { bodyAsText() }.getOrDefault("")

@@ -13,6 +13,7 @@ import com.yenaly.han1meviewer.shared.download.DownloadStore
 import com.yenaly.han1meviewer.shared.home.HomeFeature
 import com.yenaly.han1meviewer.shared.auth.LoginSessionMarker.hasConfirmedLogin
 import com.yenaly.han1meviewer.shared.network.createHan1meHttpClient
+import com.yenaly.han1meviewer.shared.parser.KsoupHtmlParser
 import com.yenaly.han1meviewer.shared.repository.HanimeNetworkDefaults
 import com.yenaly.han1meviewer.shared.session.KtorCookieBridge
 import com.yenaly.han1meviewer.shared.repository.KtorFollowingRepository
@@ -61,14 +62,15 @@ class SharedAppEnvironment(
         isAlreadyLogin = { sessionStore.loadCookies().hasConfirmedLogin(siteDomain) },
         applyCookies = sharedCookieBridge::applyStoredCookies,
     )
-    private val homeRepository = KtorHomeRepository(sessionStore, baseUrl = homeUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val followingRepository = KtorFollowingRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val searchRepository = KtorSearchRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val videoRepository = KtorVideoRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val commentRepository = KtorCommentRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val userVideoListRepository = KtorUserVideoListRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val userPlaylistRepository = KtorUserPlaylistRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
-    private val onlineWatchHistoryRepository = KtorOnlineWatchHistoryRepository(sessionStore, baseUrl = baseUrl, client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private fun mediaParser(url: String) = KsoupHtmlParser(url) { preferencesStore.useBackupMediaCdn.get() }
+    private val homeRepository = KtorHomeRepository(sessionStore, baseUrl = homeUrl, parser = mediaParser(homeUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val followingRepository = KtorFollowingRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val searchRepository = KtorSearchRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val videoRepository = KtorVideoRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val commentRepository = KtorCommentRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val userVideoListRepository = KtorUserVideoListRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val userPlaylistRepository = KtorUserPlaylistRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
+    private val onlineWatchHistoryRepository = KtorOnlineWatchHistoryRepository(sessionStore, baseUrl = baseUrl, parser = mediaParser(baseUrl), client = httpClient, videoLanguageProvider = videoLanguageProvider)
     private val cachedCurrentUserId = AtomicReference<CachedCurrentUserId?>(null)
     private val currentUserIdCacheToken = AtomicReference(Any())
     private val currentUserIdLock = Mutex()

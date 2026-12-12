@@ -14,6 +14,7 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
     private var isApplyingFavoriteRevision = false
     private var mutationTask: Task<Void, Never>?
     private var mutationGeneration = 0
+    private var deletedVideoCodes = Set<String>()
 
     init(feature: UserVideoListFeature, postsFavoriteChange: Bool = false) {
         self.postsFavoriteChange = postsFavoriteChange
@@ -85,12 +86,28 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
 
     func delete(at offsets: IndexSet) {
         guard let removeVideo else { return }
-        guard case .loaded(let snapshot) = state else { return }
+        let snapshot: UserVideoListScreenSnapshot
+        let wasLoadingMore: Bool
+        switch state {
+        case .loaded(let current):
+            snapshot = current
+            wasLoadingMore = false
+        case .loadingMore(let current):
+            snapshot = current
+            wasLoadingMore = true
+        case .idle, .loading, .failed:
+            return
+        }
 
-        cancelLoading()
+        let videoCodes = offsets.compactMap { index in
+            snapshot.videos.indices.contains(index) ? snapshot.videos[index].videoCode : nil
+        }
+        guard !videoCodes.isEmpty else { return }
+
+        deletedVideoCodes.formUnion(videoCodes)
         isApplyingFavoriteRevision = false
-        let videoCodes = offsets.map { snapshot.videos[$0].videoCode }
-        state = .loaded(snapshot.removing(videoCodes: videoCodes))
+        let updated = snapshot.removing(videoCodes: videoCodes)
+        state = wasLoadingMore ? .loadingMore(updated) : .loaded(updated)
         actionErrorMessage = nil
 
         mutationGeneration &+= 1
@@ -120,14 +137,18 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
                 }
                 guard generation == mutationGeneration else { return }
                 await refresh()
+                guard generation == mutationGeneration else { return }
+                deletedVideoCodes.removeAll()
             } catch {
                 if postsFavoriteChange {
                     VideoLibraryChangeNotification.postFavoritesChange(source: self)
                 }
                 guard generation == mutationGeneration else { return }
+                deletedVideoCodes.removeAll()
                 CloudflareChallengeCenter.requestChallengeIfNeeded(for: error)
                 actionErrorMessage = ErrorMessage.userFriendly(error)
                 await refresh()
+                guard generation == mutationGeneration else { return }
             }
         }
     }
@@ -145,14 +166,27 @@ final class UserVideoListViewModel: PaginatedViewModel<UserVideoListScreenSnapsh
                 setFailed(String(localized: "user_list.auth.required"))
                 return
             }
-            let screenSnapshot = UserVideoListScreenSnapshot(snapshot, appendingTo: page == 1 ? nil : existingSnapshot)
+            let latestExisting: UserVideoListScreenSnapshot? = {
+                guard page != 1 else { return nil }
+                if case .loadingMore(let current) = state { return current }
+                return existingSnapshot
+            }()
+            var screenSnapshot = UserVideoListScreenSnapshot(snapshot, appendingTo: latestExisting)
+            if !deletedVideoCodes.isEmpty {
+                screenSnapshot = screenSnapshot.removing(videoCodes: Array(deletedVideoCodes))
+            }
             applyLoadResult(screenSnapshot)
             markFavoriteRevisionApplied(for: generation, page: page)
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled, generation == currentGeneration else { return }
-            applyLoadError(error, appendingTo: existingSnapshot, requestedPage: page)
+            let latestExisting: UserVideoListScreenSnapshot? = {
+                if case .loadingMore(let current) = state { return current }
+                return existingSnapshot
+            }()
+            let visibleSnapshot = latestExisting.map { $0.removing(videoCodes: Array(deletedVideoCodes)) }
+            applyLoadError(error, appendingTo: visibleSnapshot, requestedPage: page)
         }
     }
 }
