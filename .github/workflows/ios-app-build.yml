@@ -65,6 +65,7 @@ jobs:
           swiftc -swift-version 5 -target "$(uname -m)-apple-macosx13.0" \
             -parse-as-library \
             iosApp/Core/UI/PaginatedViewModel.swift \
+            iosApp/Features/Auth/Cloudflare/CloudflareRetryCenter.swift \
             tests/pagination-regressions/PaginationRegressionTests.swift \
             -o "$RUNNER_TEMP/verify-pagination-regressions"
           "$RUNNER_TEMP/verify-pagination-regressions"

@@ -10,13 +10,25 @@ enum ErrorMessage {
     static func userFriendly(_ error: Error) -> String { "Verification required" }
 }
 enum AppLogger { static func log(_ message: String) {} }
-@MainActor enum CloudflareChallengeCenter {
-    static var requests = 0
-    static func requestChallenge() { requests += 1 }
+enum AppDomain {
+    static let currentHomeURL = "https://example.org/"
 }
-@MainActor enum CloudflareRetryCenter {
-    static var resolved = false
-    static func waitForResolution() async -> Bool { resolved }
+@MainActor enum CloudflareChallengeCenter {
+    enum Outcome { case cancelled, resolved }
+    static var outcome = Outcome.cancelled
+    static var requests = 0
+    static var requestedURLs: [URL] = []
+
+    static func requestChallenge(url: URL) {
+        requests += 1
+        requestedURLs.append(url)
+        switch outcome {
+        case .cancelled:
+            CloudflareRetryCenter.signalFailed(reason: "Verification cancelled")
+        case .resolved:
+            CloudflareRetryCenter.signalResolved()
+        }
+    }
 }
 
 private struct Snapshot: PaginatedSnapshot {
@@ -110,7 +122,7 @@ private struct LastRowSnapshot: PaginatedSnapshot {
         precondition(!empty.state.isLoading && empty.calls == 0)
         print("PASS: exhausted pages and empty trigger windows never prefetch")
 
-        CloudflareRetryCenter.resolved = false
+        CloudflareChallengeCenter.outcome = .cancelled
         CloudflareChallengeCenter.requests = 0
         let initial = Model()
         let initialState = await observe(initial, matching: {
@@ -138,7 +150,7 @@ private struct LastRowSnapshot: PaginatedSnapshot {
         precondition(!retriedPage.isLoading)
         print("PASS: cancelling pagination preserves results and permits retrying the same next page")
 
-        CloudflareRetryCenter.resolved = true
+        CloudflareChallengeCenter.outcome = .resolved
         CloudflareChallengeCenter.requests = 0
         let resolved = Model()
         resolved.succeedsAfterChallenge = true
@@ -148,6 +160,34 @@ private struct LastRowSnapshot: PaginatedSnapshot {
         }, action: { resolved.load() })
         precondition(resolved.calls == 2)
         precondition(CloudflareChallengeCenter.requests == 1)
-        print("PASS: successful verification still retries exactly once")
+        precondition(CloudflareChallengeCenter.requestedURLs.allSatisfy {
+            $0.absoluteString == AppDomain.currentHomeURL
+        })
+        precondition(!CloudflareRetryCenter.hasPendingReads)
+        print("PASS: successful verification uses the current site and retries exactly once")
+
+        CloudflareChallengeCenter.requests = 0
+        let resolvedPage = Model()
+        resolvedPage.succeedsAfterChallenge = true
+        resolvedPage.applyLoadResult(Snapshot(page: 3))
+        _ = await observe(resolvedPage, matching: {
+            if case .loaded(let snapshot) = $0 { return snapshot.page == 4 }
+            return false
+        }, action: { resolvedPage.loadMoreIfNeeded(currentItemID: "last") })
+        precondition(resolvedPage.calls == 2)
+        precondition(CloudflareChallengeCenter.requests == 1)
+        precondition(!CloudflareRetryCenter.hasPendingReads)
+        print("PASS: successful pagination verification retries the requested next page")
+
+        CloudflareChallengeCenter.requests = 0
+        let stillBlocked = Model()
+        _ = await observe(stillBlocked, matching: {
+            if case .failed = $0 { return true }
+            return false
+        }, action: { stillBlocked.load() })
+        precondition(stillBlocked.calls == 2)
+        precondition(CloudflareChallengeCenter.requests == 1)
+        precondition(!CloudflareRetryCenter.hasPendingReads)
+        print("PASS: a second challenge response fails without reopening verification")
     }
 }
